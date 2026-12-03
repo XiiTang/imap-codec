@@ -140,7 +140,7 @@ pub enum MessageDataItemName<'a> {
         ///    Note: A substring fetch of a HEADER.FIELDS or
         ///    HEADER.FIELDS.NOT part specifier is calculated after
         ///    subsetting the header.
-        partial: Option<(u64, std::num::NonZeroU64)>,
+        partial: Option<(u64, core::num::NonZeroU64)>,
         /// Defines, wheather BODY or BODY.PEEK should be used.
         ///
         /// `BODY[...]` implicitly sets the `\Seen` flag where `BODY.PEEK[...]` does not.
@@ -234,7 +234,7 @@ pub enum MessageDataItemName<'a> {
 
     Binary {
         section: Vec<NonZeroU32>,
-        partial: Option<(u64, std::num::NonZeroU64)>,
+        partial: Option<(u64, core::num::NonZeroU64)>,
         peek: bool,
     },
 

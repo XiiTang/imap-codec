@@ -1261,7 +1261,7 @@ impl<'a> Text<'a> {
             }));
         };
 
-        if let Err(error) = std::str::from_utf8(value) {
+        if let Err(error) = core::str::from_utf8(value) {
             let at = error.valid_up_to();
             return Err(ValidationError::new(ValidationErrorKind::InvalidByteAt {
                 byte: value[at],
