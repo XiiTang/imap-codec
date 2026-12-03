@@ -317,6 +317,8 @@ fn parse(s: &str, rump: bool) -> Result<bool, InvalidUrl> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::format;
+
     use super::*;
     const RUMP: &str = "imap://joe%3Awork;AUTH=*@example.org/INBOX;UIDVALIDITY=2/;UID=1/;SECTION=1.2/;PARTIAL=0.12;EXPIRE=2030-01-01T00:00:00Z;URLAUTH=submit+joe%40example.org";
     #[test]

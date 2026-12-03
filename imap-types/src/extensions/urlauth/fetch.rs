@@ -1,5 +1,5 @@
 //! RFC 5524 URLFETCH arguments and response metadata.
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 use super::{ImapMessageUrl, UrlResponse};
 use crate::{
     body::BodyStructure,
