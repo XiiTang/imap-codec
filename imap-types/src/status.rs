@@ -14,8 +14,6 @@ use serde::{Deserialize, Serialize};
 pub enum StatusDataItemName {
     /// The number of messages in the mailbox.
     Messages,
-    /// Aggregate message size (RFC 8438 / RFC 9051).
-    Size,
 
     /// The number of messages with the \Recent flag set.
     Recent,
@@ -35,7 +33,6 @@ pub enum StatusDataItemName {
     /// The amount of storage space that can be reclaimed by performing EXPUNGE on the mailbox.
     DeletedStorage,
 
-    #[cfg(feature = "ext_status_size")]
     /// The total size of the mailbox in octets.
     Size,
 
@@ -52,8 +49,6 @@ pub enum StatusDataItemName {
 pub enum StatusDataItem {
     /// The number of messages in the mailbox.
     Messages(u32),
-    /// Aggregate message size, an unsigned 63-bit number.
-    Size(u64),
 
     /// The number of messages with the \Recent flag set.
     Recent(u32),
@@ -75,7 +70,6 @@ pub enum StatusDataItem {
     /// The amount of storage space that can be reclaimed by performing EXPUNGE on the mailbox.
     DeletedStorage(u64),
 
-    #[cfg(feature = "ext_status_size")]
     /// The total size of the mailbox in octets. Refer to RFC 8438 and RFC 9051,
     /// Section 6.3.11 for more information.
     Size(u64),

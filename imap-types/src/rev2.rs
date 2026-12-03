@@ -1,5 +1,4 @@
 //! IMAP4rev2 and the ESEARCH, SEARCHRES and LIST-EXTENDED extensions.
-use alloc::string::String;
 use alloc::vec::Vec;
 use crate::{
     core::{AString, Atom, Vec1},

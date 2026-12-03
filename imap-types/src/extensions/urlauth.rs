@@ -5,7 +5,6 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 use alloc::borrow::ToOwned;
-use alloc::format;
 use crate::mailbox::Mailbox;
 mod fetch;
 use bounded_static_derive::ToStatic;

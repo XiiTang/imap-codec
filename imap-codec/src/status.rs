@@ -35,8 +35,6 @@ pub(crate) fn status_att(input: &[u8]) -> IMAPResult<&[u8], StatusDataItemName> 
             tag_no_case(b"DELETED-STORAGE"),
         ),
         value(StatusDataItemName::Deleted, tag_no_case(b"DELETED")),
-        #[cfg(feature = "ext_status_size")]
-        value(StatusDataItemName::Size, tag_no_case(b"SIZE")),
         #[cfg(feature = "ext_condstore_qresync")]
         value(
             StatusDataItemName::HighestModSeq,
@@ -95,11 +93,6 @@ fn status_att_val(input: &[u8]) -> IMAPResult<&[u8], StatusDataItem> {
         map(
             preceded(tag_no_case(b"DELETED "), number),
             StatusDataItem::Deleted,
-        ),
-        #[cfg(feature = "ext_status_size")]
-        map(
-            preceded(tag_no_case(b"SIZE "), number64),
-            StatusDataItem::Size,
         ),
         #[cfg(feature = "ext_condstore_qresync")]
         map(
@@ -200,7 +193,7 @@ mod tests {
                 b"DELETED-STORAGE 18446744073709551615",
             ),
             #[cfg(feature = "ext_status_size")]
-            (StatusDataItem::Size(u64::MAX), b"SIZE 18446744073709551615"),
+            (StatusDataItem::Size(i64::MAX as u64), b"SIZE 9223372036854775807"),
         ];
 
         for test in tests {

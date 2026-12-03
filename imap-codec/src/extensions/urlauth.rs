@@ -1,4 +1,5 @@
 //! URLAUTH and extended URLFETCH grammar (RFC 4467 / RFC 5524).
+use alloc::boxed::Box;
 use alloc::format;
 use crate::{
     body::body,
