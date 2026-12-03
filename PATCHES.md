@@ -68,17 +68,16 @@ Boundless `capabilities.rs`, covered by
 `qresync_is_enabled_explicitly_and_match_data_is_checked_without_expanding_ranges`
 and `qresync_requires_enabled_and_preserves_server_deltas`.
 
-### URLAUTH and extended URLFETCH (2afb8ed, 175211e, 11e97b7, 2b684e3)
+### URLAUTH (2afb8ed, with later response astring handling)
 
-RFC 4467 GENURLAUTH, URLFETCH, RESETKEY and URLMECH, RFC 5524 URLAUTH=BINARY and
-validated RFC 5092 message URLs; Boundless uses them for IMAP URLAUTH and SMTP
-BURL, through `src/protocols/imap/{input,command,output}.rs` and
-`src/protocols/smtp/command.rs`. 11e97b7 serializes URLFETCH parameters and
-metadata without cloning them.
-2b684e3, as reworked later, decodes response URLs as the astrings the server
-sent. [URLAUTH.md](URLAUTH.md) states the behavior and its regressions.
-Boundless: the `urlauth`, `urlauth_binary` and `burl` tests, including the
-independent Dovecot ones.
+Upstream's 2.0.0-alpha.10 codec and 2.0.0-alpha.8 types have no URLAUTH
+extension. Keep RFC 4467 GENURLAUTH, URLFETCH, RESETKEY and URLMECH, and
+validated RFC 5092 message URLs for Boundless's IMAP command reader and
+SMTP BURL. Response URLs preserve the peer's astring spelling. Bare URLFETCH
+responses keep the original message bytes and distinguish NIL from an empty
+literal. Removing the additional syntax leaves unexpected replies with the
+existing imap-next malformed-message mapping. See [URLAUTH.md](URLAUTH.md)
+for retained codec tests and Boundless's IMAP URLAUTH and SMTP BURL peer tests.
 
 ### BINARY response origin (2026-11-01)
 
@@ -136,12 +135,8 @@ checkpoint, the transferred state/aliases and incoming UTF-8 check. Its
 that owner. Preserve existing ENABLE correlation and STARTTLS reset behavior.
 
 Move the three owner tests to Boundless's capability module, preserving their
-boundary cases and asserting typed refusal facts. Remove the capability loop
-from the extended URLFETCH test; retain its syntax round trips and invalid
-parameter assertions as `extended_arguments_round_trip_and_reject_invalid_parameters`.
-The fork keeps all wire syntax/types, encoding, framing, numeric bounds,
-URLAUTH, quoted UTF-8 and partial BINARY origins. Upstream has no equivalent
-capability-state module, so removing it brings this fork closer to upstream.
+boundary cases and typed refusal facts. Upstream has no equivalent
+capability-state module.
 The streamed APPEND validator/encoder was already removed by dfa77e9 and stays
 removed. No cancellation, timeout, close or retry path changes here.
 

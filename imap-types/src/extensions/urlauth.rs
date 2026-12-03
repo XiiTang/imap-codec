@@ -6,9 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use alloc::borrow::ToOwned;
 use crate::mailbox::Mailbox;
-mod fetch;
 use bounded_static_derive::ToStatic;
-pub use fetch::*;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
@@ -178,6 +176,18 @@ validated_string!(UrlMech, |s: &str| {
     }
     Ok(())
 });
+
+#[derive(Clone, Debug, Eq, PartialEq, Hash, ToStatic)]
+#[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub struct UrlFetchResult<'a> {
+    pub url: UrlResponse<'a>,
+    pub data: crate::core::NString<'a>,
+}
 
 fn ensure(valid: bool) -> Result<(), InvalidUrl> {
     if valid { Ok(()) } else { Err(InvalidUrl) }
