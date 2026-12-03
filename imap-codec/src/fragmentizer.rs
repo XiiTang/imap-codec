@@ -118,7 +118,7 @@ impl Fragmentizer {
         if !self.is_message_complete() {
             return None;
         }
-        Some(std::mem::take(&mut self.unparsed_buffer).into())
+        Some(core::mem::take(&mut self.unparsed_buffer).into())
     }
 
     /// Continue parsing the current message until the next fragment is detected.

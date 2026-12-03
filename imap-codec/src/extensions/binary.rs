@@ -114,7 +114,7 @@ pub(crate) fn section_binary(input: &[u8]) -> IMAPResult<&[u8], Vec<NonZeroU32>>
 /// ```abnf
 /// partial = "<" number "." nz-number ">"
 /// ```
-pub(crate) fn partial(input: &[u8]) -> IMAPResult<&[u8], (u64, std::num::NonZeroU64)> {
+pub(crate) fn partial(input: &[u8]) -> IMAPResult<&[u8], (u64, core::num::NonZeroU64)> {
     delimited(
         tag(b"<"),
         separated_pair(
