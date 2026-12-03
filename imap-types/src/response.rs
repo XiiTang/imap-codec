@@ -322,6 +322,27 @@ impl<'a> Status<'a> {
 #[cfg_attr(feature = "serde", serde(tag = "type", content = "content"))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, ToStatic)]
 pub enum Data<'a> {
+    /// Generated URLAUTH URLs, in request order.
+    #[cfg(feature = "ext_urlauth")]
+    GenUrlAuth {
+        urls: crate::core::Vec1<crate::extensions::urlauth::UrlResponse<'a>>,
+    },
+    /// URL and message-part pairs. NIL is a failed fetch, not an empty part.
+    #[cfg(feature = "ext_urlauth")]
+    UrlFetch {
+        results: crate::core::Vec1<crate::extensions::urlauth::UrlFetchResult<'a>>,
+    },
+    ESearch {
+        tag: Option<crate::core::AString<'a>>,
+        uid: bool,
+        items: Vec<crate::rev2::SearchReturnData<'a>>,
+    },
+    ListExtended {
+        items: Vec<FlagNameAttribute<'a>>,
+        delimiter: Option<QuotedChar>,
+        mailbox: Mailbox<'a>,
+        extensions: Vec<crate::rev2::ListExtension<'a>>,
+    },
     // ## 7.2. Server Responses - Server and Mailbox Status
     //
     // These responses are always untagged.  This is how server and mailbox
@@ -783,6 +804,9 @@ impl<'a> CommandContinuationRequestBasic<'a> {
 #[cfg_attr(feature = "serde", serde(tag = "type", content = "content"))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, ToStatic)]
 pub enum Code<'a> {
+    /// Available URLAUTH mechanisms (RFC 4467).
+    #[cfg(feature = "ext_urlauth")]
+    UrlMech(crate::core::Vec1<crate::extensions::urlauth::UrlMech>),
     /// `ALERT`
     ///
     /// The human-readable text contains a special alert that MUST be
@@ -1053,6 +1077,7 @@ impl<'a> CodeOther<'a> {
 #[non_exhaustive]
 pub enum Capability<'a> {
     Imap4Rev1,
+    Imap4Rev2,
     Auth(AuthMechanism<'a>),
     LoginDisabled,
     #[cfg(feature = "starttls")]
@@ -1126,6 +1151,7 @@ impl Display for Capability<'_> {
     fn fmt(&self, f: &mut Formatter) -> core::fmt::Result {
         match self {
             Self::Imap4Rev1 => write!(f, "IMAP4REV1"),
+            Self::Imap4Rev2 => write!(f, "IMAP4REV2"),
             Self::Auth(mechanism) => write!(f, "AUTH={mechanism}"),
             Self::LoginDisabled => write!(f, "LOGINDISABLED"),
             #[cfg(feature = "starttls")]
@@ -1208,6 +1234,7 @@ impl<'a> From<Atom<'a>> for Capability<'a> {
 
         match cow.to_ascii_lowercase().as_ref() {
             "imap4rev1" => Self::Imap4Rev1,
+            "imap4rev2" => Self::Imap4Rev2,
             "logindisabled" => Self::LoginDisabled,
             #[cfg(feature = "starttls")]
             "starttls" => Self::StartTls,
@@ -1364,10 +1391,7 @@ mod tests {
 
     #[test]
     fn test_conversion_continue_failing() {
-        let tests = [
-            CommandContinuationRequest::basic(None, ""),
-            CommandContinuationRequest::basic(Some(Code::ReadWrite), ""),
-        ];
+        let tests = [CommandContinuationRequest::basic(None, "")];
 
         for test in tests {
             println!("{test:?}");

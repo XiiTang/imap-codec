@@ -13,9 +13,13 @@ pub mod r#move;
 #[cfg(feature = "ext_namespace")]
 pub mod namespace;
 pub mod quota;
+pub mod rev2;
 pub mod sort;
 pub mod thread;
 pub mod uidplus;
 pub mod unselect;
 #[cfg(feature = "ext_utf8")]
 pub mod utf8;
+
+#[cfg(feature = "ext_urlauth")]
+pub mod urlauth;

@@ -29,10 +29,12 @@ ext_mailbox_referrals = []
 ext_metadata = []
 ext_namespace = []
 ext_status_size = []
+ext_urlauth = ["dep:url"]
 ext_utf8 = []
 ext_within = []
 
 [dependencies]
+url = { version = "2.5", optional = true }
 arbitrary = { version = "1.4.2", optional = true, default-features = false, features = ["derive"] }
 base64 = { version = "0.23", default-features = false, features = ["alloc"] }
 bounded-static-derive = { version = "0.8.0", default-features = false }

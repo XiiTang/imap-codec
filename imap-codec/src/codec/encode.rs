@@ -46,7 +46,6 @@
 //! ```
 
 use alloc::{collections::VecDeque, string::ToString, vec::Vec};
-#[cfg(feature = "ext_condstore_qresync")]
 use core::num::NonZeroU64;
 use core::{
     borrow::Borrow,
@@ -390,6 +389,18 @@ impl EncodeIntoContext for CommandBody<'_> {
                 ctx.write_all(b"UNSUBSCRIBE ")?;
                 mailbox.encode_ctx(ctx)
             }
+            CommandBody::ListExtended {
+                selection,
+                reference,
+                patterns,
+                returns,
+            } => crate::extensions::rev2::encode_list(selection, reference, patterns, returns, ctx),
+            CommandBody::SearchExtended {
+                returns,
+                charset,
+                criteria,
+                uid,
+            } => crate::extensions::rev2::encode_search(returns, charset, criteria, *uid, ctx),
             CommandBody::List {
                 reference,
                 mailbox_wildcard,
@@ -694,6 +705,29 @@ impl EncodeIntoContext for CommandBody<'_> {
             }
             #[cfg(feature = "ext_namespace")]
             &CommandBody::Namespace => ctx.write_all(b"NAMESPACE"),
+            #[cfg(feature = "ext_urlauth")]
+            CommandBody::GenUrlAuth { requests } => {
+                ctx.write_all(b"GENURLAUTH ")?;
+                join_serializable(requests.as_ref(), b" ", ctx)
+            }
+            #[cfg(feature = "ext_urlauth")]
+            CommandBody::UrlFetch { urls } => {
+                ctx.write_all(b"URLFETCH ")?;
+                join_serializable(urls.as_ref(), b" ", ctx)
+            }
+            #[cfg(feature = "ext_urlauth")]
+            CommandBody::ResetKey { target } => {
+                ctx.write_all(b"RESETKEY")?;
+                if let Some(target) = target {
+                    ctx.write_all(b" ")?;
+                    target.mailbox.encode_ctx(ctx)?;
+                    for mechanism in &target.mechanisms {
+                        ctx.write_all(b" ")?;
+                        mechanism.encode_ctx(ctx)?;
+                    }
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -857,6 +891,7 @@ impl EncodeIntoContext for ListCharString<'_> {
 impl EncodeIntoContext for StatusDataItemName {
     fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
         match self {
+            Self::Size => ctx.write_all(b"SIZE"),
             Self::Messages => ctx.write_all(b"MESSAGES"),
             Self::Recent => ctx.write_all(b"RECENT"),
             Self::UidNext => ctx.write_all(b"UIDNEXT"),
@@ -914,6 +949,8 @@ impl EncodeIntoContext for Charset<'_> {
 impl EncodeIntoContext for SearchKey<'_> {
     fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
         match self {
+            SearchKey::SearchResult => ctx.write_all(b"$"),
+            SearchKey::UidSearchResult => ctx.write_all(b"UID $"),
             SearchKey::All => ctx.write_all(b"ALL"),
             SearchKey::Answered => ctx.write_all(b"ANSWERED"),
             SearchKey::Bcc(astring) => {
@@ -1237,7 +1274,6 @@ impl EncodeIntoContext for NonZeroU32 {
     }
 }
 
-#[cfg(feature = "ext_condstore_qresync")]
 impl EncodeIntoContext for NonZeroU64 {
     fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
         write!(ctx, "{self}")
@@ -1422,6 +1458,11 @@ impl EncodeIntoContext for Code<'_> {
                 destination.encode_ctx(ctx)
             }
             Code::UidNotSticky => ctx.write_all(b"UIDNOTSTICKY"),
+            #[cfg(feature = "ext_urlauth")]
+            Code::UrlMech(items) => {
+                ctx.write_all(b"URLMECH ")?;
+                join_serializable(items.as_ref(), b" ", ctx)
+            }
             Code::Other(unknown) => unknown.encode_ctx(ctx),
         }
     }
@@ -1442,6 +1483,29 @@ impl EncodeIntoContext for Text<'_> {
 impl EncodeIntoContext for Data<'_> {
     fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
         match self {
+            #[cfg(feature = "ext_urlauth")]
+            Data::GenUrlAuth { urls } => {
+                ctx.write_all(b"* GENURLAUTH ")?;
+                join_serializable(urls.as_ref(), b" ", ctx)?;
+            }
+            #[cfg(feature = "ext_urlauth")]
+            Data::UrlFetch { results } => {
+                ctx.write_all(b"* URLFETCH ")?;
+                join_serializable(results.as_ref(), b" ", ctx)?;
+            }
+            Data::ESearch { tag, uid, items } => {
+                crate::extensions::rev2::encode_esearch(tag, *uid, items, ctx)?;
+            }
+            Data::ListExtended {
+                items,
+                delimiter,
+                mailbox,
+                extensions,
+            } => {
+                crate::extensions::rev2::encode_list_data(
+                    items, delimiter, mailbox, extensions, ctx,
+                )?;
+            }
             Data::Capability(caps) => {
                 ctx.write_all(b"* CAPABILITY ")?;
                 join_serializable(caps.as_ref(), b" ", ctx)?;
@@ -1683,6 +1747,7 @@ impl EncodeIntoContext for QuotedChar {
 impl EncodeIntoContext for StatusDataItem {
     fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
         match self {
+            Self::Size(value) => write!(ctx, "SIZE {value}"),
             Self::Messages(count) => {
                 ctx.write_all(b"MESSAGES ")?;
                 count.encode_ctx(ctx)
@@ -1780,10 +1845,18 @@ impl EncodeIntoContext for MessageDataItem<'_> {
                 nstring.encode_ctx(ctx)
             }
             Self::Uid(uid) => write!(ctx, "UID {uid}"),
-            Self::Binary { section, value } => {
+            Self::Binary {
+                section,
+                origin,
+                value,
+            } => {
                 ctx.write_all(b"BINARY[")?;
                 join_serializable(section, b".", ctx)?;
-                ctx.write_all(b"] ")?;
+                ctx.write_all(b"]")?;
+                if let Some(origin) = origin {
+                    write!(ctx, "<{origin}>")?;
+                }
+                ctx.write_all(b" ")?;
                 value.encode_ctx(ctx)
             }
             Self::BinarySize { section, size } => {

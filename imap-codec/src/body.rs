@@ -17,7 +17,7 @@ use nom::{
 };
 
 use crate::{
-    core::{nil, nstring, number, string},
+    core::{nil, nstring, string},
     decode::{IMAPErrorKind, IMAPParseError, IMAPResult},
     envelope::envelope,
 };
@@ -303,26 +303,19 @@ pub(crate) fn body_fld_enc(input: &[u8]) -> IMAPResult<&[u8], IString> {
 ///
 /// * A negative number, specifically `-1`, in Dovecot.
 #[allow(clippy::needless_return)]
-pub(crate) fn body_fld_octets(input: &[u8]) -> IMAPResult<&[u8], u32> {
+pub(crate) fn body_fld_octets(input: &[u8]) -> IMAPResult<&[u8], u64> {
     #[cfg(not(feature = "quirk_rectify_numbers"))]
-    return number(input);
-
+    return crate::extensions::rev2::number63(input);
     #[cfg(feature = "quirk_rectify_numbers")]
-    {
-        return alt((
-            number,
-            map(tuple((tag("-"), number)), |(_, _)| {
-                log::warn!("Rectified negative number to 0");
-                0
-            }),
-        ))(input);
-    }
+    return alt((
+        crate::extensions::rev2::number63,
+        map(tuple((tag("-"), crate::extensions::rev2::number63)), |_| 0),
+    ))(input);
 }
 
-#[inline]
-/// `body-fld-lines = number`
-pub(crate) fn body_fld_lines(input: &[u8]) -> IMAPResult<&[u8], u32> {
-    number(input)
+/// RFC 9051 uses 63-bit body line counts.
+pub(crate) fn body_fld_lines(input: &[u8]) -> IMAPResult<&[u8], u64> {
+    crate::extensions::rev2::number63(input)
 }
 
 /// ```abnf
@@ -443,7 +436,7 @@ fn body_extension_limited(
 
     alt((
         map(nstring, BodyExtension::NString),
-        map(number, BodyExtension::Number),
+        map(crate::extensions::rev2::number63, BodyExtension::Number),
         map(
             delimited(tag(b"("), separated_list1(sp, body_extension), tag(b")")),
             |body_extensions| BodyExtension::List(Vec1::unvalidated(body_extensions)),

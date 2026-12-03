@@ -18,7 +18,7 @@ use nom::{
 use crate::extensions::condstore_qresync::mod_sequence_value;
 use crate::{
     body::body,
-    core::{astring, nstring, number, nz_number},
+    core::{astring, nstring, nz_number},
     datetime::date_time,
     decode::IMAPResult,
     envelope::envelope,
@@ -58,7 +58,11 @@ pub(crate) fn fetch_att(input: &[u8]) -> IMAPResult<&[u8], MessageDataItemName> 
                 section,
                 opt(delimited(
                     tag(b"<"),
-                    tuple((number, tag(b"."), nz_number)),
+                    tuple((
+                        crate::extensions::rev2::number63,
+                        tag(b"."),
+                        crate::extensions::rev2::nz_number63,
+                    )),
                     tag(b">"),
                 )),
             )),
@@ -74,7 +78,11 @@ pub(crate) fn fetch_att(input: &[u8]) -> IMAPResult<&[u8], MessageDataItemName> 
                 section,
                 opt(delimited(
                     tag(b"<"),
-                    tuple((number, tag(b"."), nz_number)),
+                    tuple((
+                        crate::extensions::rev2::number63,
+                        tag(b"."),
+                        crate::extensions::rev2::nz_number63,
+                    )),
                     tag(b">"),
                 )),
             )),
@@ -183,9 +191,13 @@ pub(crate) fn msg_att_dynamic(input: &[u8]) -> IMAPResult<&[u8], MessageDataItem
 ///                  "BODY" ["STRUCTURE"] SP body /
 ///                  "BODY" section ["<" number ">"] SP nstring /
 ///                  "UID" SP uniqueid /
-///                  "BINARY" section-binary SP (nstring / literal8) / ; RFC 3516
+///                  "BINARY" section-binary ["<" number ">"] SP (nstring / literal8) / ; RFC 3516
 ///                  "BINARY.SIZE" section-binary SP number            ; RFC 3516
 /// ```
+///
+/// RFC 3516 and RFC 9051 leave the origin out of the ABNF, though their text
+/// (`BINARY[<section-binary>]<<number>>`) and servers such as Dovecot send it
+/// for a partial request, as for BODY.
 ///
 /// Note: MUST NOT change for a message
 pub(crate) fn msg_att_static(input: &[u8]) -> IMAPResult<&[u8], MessageDataItem> {
@@ -207,7 +219,10 @@ pub(crate) fn msg_att_static(input: &[u8]) -> IMAPResult<&[u8], MessageDataItem>
             MessageDataItem::Rfc822Text,
         ),
         map(
-            preceded(tag_no_case(b"RFC822.SIZE "), number),
+            preceded(
+                tag_no_case(b"RFC822.SIZE "),
+                crate::extensions::rev2::number63,
+            ),
             MessageDataItem::Rfc822Size,
         ),
         map(
@@ -226,7 +241,11 @@ pub(crate) fn msg_att_static(input: &[u8]) -> IMAPResult<&[u8], MessageDataItem>
             tuple((
                 tag_no_case(b"BODY"),
                 section,
-                opt(delimited(tag(b"<"), number, tag(b">"))),
+                opt(delimited(
+                    tag(b"<"),
+                    crate::extensions::rev2::number63,
+                    tag(b">"),
+                )),
                 sp,
                 nstring,
             )),
@@ -244,16 +263,30 @@ pub(crate) fn msg_att_static(input: &[u8]) -> IMAPResult<&[u8], MessageDataItem>
             tuple((
                 tag_no_case(b"BINARY"),
                 section_binary,
+                opt(delimited(
+                    tag(b"<"),
+                    crate::extensions::rev2::number63,
+                    tag(b">"),
+                )),
                 sp,
                 alt((
                     map(nstring, NString8::NString),
                     map(literal8, NString8::Literal8),
                 )),
             )),
-            |(_, section, _, value)| MessageDataItem::Binary { section, value },
+            |(_, section, origin, _, value)| MessageDataItem::Binary {
+                section,
+                origin,
+                value,
+            },
         ),
         map(
-            tuple((tag_no_case(b"BINARY.SIZE"), section_binary, sp, number)),
+            tuple((
+                tag_no_case(b"BINARY.SIZE"),
+                section_binary,
+                sp,
+                crate::extensions::rev2::number63,
+            )),
             |(_, section, _, size)| MessageDataItem::BinarySize { section, size },
         ),
     ))(input)
@@ -416,6 +449,57 @@ mod tests {
         for test in tests {
             known_answer_test_encode(test);
         }
+    }
+
+    /// Dovecot answers a partial BINARY fetch with the origin, as for BODY.
+    #[test]
+    fn binary_response_keeps_its_partial_origin() {
+        use imap_types::{
+            core::{LiteralMode, NString8, Vec1},
+            extensions::binary::Literal8,
+            response::{Data, Response},
+        };
+
+        use crate::testing::kat_inverse_response;
+
+        let fetched = |origin, data: &'static [u8]| {
+            Response::Data(Data::Fetch {
+                seq: 1.try_into().unwrap(),
+                items: Vec1::from(MessageDataItem::Binary {
+                    section: vec![1.try_into().unwrap()],
+                    origin,
+                    value: NString8::Literal8(Literal8 {
+                        data: data.into(),
+                        mode: LiteralMode::Sync,
+                    }),
+                }),
+            })
+        };
+        kat_inverse_response(&[
+            (
+                b"* 1 FETCH (BINARY[1]<0> ~{5}\r\nhello)\r\n".as_ref(),
+                b"".as_ref(),
+                fetched(Some(0), b"hello"),
+            ),
+            (
+                b"* 1 FETCH (BINARY[1]<6> ~{6}\r\nbinary)\r\n".as_ref(),
+                b"".as_ref(),
+                fetched(Some(6), b"binary"),
+            ),
+            (
+                b"* 1 FETCH (BINARY[1] ~{18}\r\nhello binary world)\r\n".as_ref(),
+                b"".as_ref(),
+                fetched(None, b"hello binary world"),
+            ),
+        ]);
+        known_answer_test_encode((
+            MessageDataItem::Binary {
+                section: vec![1.try_into().unwrap()],
+                origin: Some(0),
+                value: NString8::NString(NString(None)),
+            },
+            b"BINARY[1]<0> NIL",
+        ));
     }
 
     #[test]
