@@ -277,6 +277,8 @@ impl EncodeIntoContext for UrlFetchData<'_> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::format;
+
     use crate::{CommandCodec, ResponseCodec, decode::Decoder, encode::Encoder};
     use imap_types::{
         command::CommandBody,

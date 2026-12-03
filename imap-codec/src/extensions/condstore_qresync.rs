@@ -137,6 +137,7 @@ pub(crate) fn entry_type_req(input: &[u8]) -> IMAPResult<&[u8], EntryTypeReq> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::format;
     use core::num::NonZeroU32;
 
     use imap_types::{
