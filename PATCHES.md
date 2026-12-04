@@ -1,7 +1,7 @@
 # Boundless patches
 
-Base: imap-codec 2.0.0-alpha.9 (imap-types 2.0.0-alpha.7), upstream
-`4f2395e767b521d2dff6821e7032e093e5ca5586`.
+Base: imap-codec 2.0.0-alpha.10 (imap-types 2.0.0-alpha.8), upstream
+`a09fd5e4b2b79d29ccfbbe8ca66c85c0f538fff7`.
 
 Boundless is an IMAP client. It drives imap-next (the XiiTang fork, pinned to
 this revision) over its own transport. Boundless `src/protocols/imap/capabilities.rs`
@@ -16,6 +16,8 @@ provide UTF-8 quoted string validation. The retained extensions use the release
 encoder interface.
 
 ## Kept patches
+
+Short fork hashes below are historical references to earlier patch revisions.
 
 ### Security-layer handoff (e900627)
 
