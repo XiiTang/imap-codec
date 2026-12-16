@@ -48,6 +48,15 @@ pub struct BasicFields<'a> {
     pub size: u64,
 }
 
+/// Encapsulated message subtypes in RFC 9051 section 9.
+#[cfg_attr(feature = "arbitrary", derive(Arbitrary))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ToStatic)]
+pub enum MessageSubtype {
+    Rfc822,
+    Global,
+}
+
 /// Specific fields of a non-multipart body part.
 #[cfg_attr(feature = "arbitrary", derive(Arbitrary))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -125,6 +134,7 @@ pub enum SpecificFields<'a> {
     ///
     /// A body type of type MESSAGE and subtype RFC822 contains, immediately after the basic fields,
     Message {
+        subtype: MessageSubtype,
         /// the envelope structure,
         envelope: Box<Envelope<'a>>,
         /// body structure,

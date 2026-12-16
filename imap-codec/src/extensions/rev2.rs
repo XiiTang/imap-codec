@@ -507,6 +507,25 @@ mod tests {
         }
     }
     #[test]
+    fn nested_message_subtypes_roundtrip() {
+        let codec = ResponseCodec::default();
+        for item in ["BODY", "BODYSTRUCTURE"] {
+            let envelope = "(NIL NIL NIL NIL NIL NIL NIL NIL NIL NIL)";
+            let fields = r#"NIL NIL NIL "7BIT" 10"#;
+            let input = alloc::format!(
+                "* 1 FETCH ({item} (\"Message\" \"Global\" {fields} {envelope} \
+                 (\"MESSAGE\" \"RFC822\" {fields} {envelope} \
+                 (\"TEXT\" \"PLAIN\" {fields} 1) 2) 3))\r\n"
+            );
+            let (rest, decoded) = codec.decode(input.as_bytes()).unwrap();
+            assert!(rest.is_empty());
+            let encoded = codec.encode(&decoded).dump();
+            assert_eq!(encoded, input.to_ascii_uppercase().as_bytes());
+            assert_eq!(codec.decode(&encoded).unwrap().1, decoded);
+        }
+    }
+
+    #[test]
     fn rejects_invalid_sets_bounds_options_and_utf8() {
         for bytes in [
             b"A FETCH $,1 UID\r\n".as_slice(),

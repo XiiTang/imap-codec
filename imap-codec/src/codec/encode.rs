@@ -61,7 +61,7 @@ use imap_types::{
     auth::{AuthMechanism, AuthenticateData},
     body::{
         BasicFields, Body, BodyExtension, BodyStructure, Disposition, Language, Location,
-        MultiPartExtensionData, SinglePartExtensionData, SpecificFields,
+        MessageSubtype, MultiPartExtensionData, SinglePartExtensionData, SpecificFields,
     },
     command::{Command, CommandBody},
     core::{
@@ -1931,11 +1931,15 @@ impl EncodeIntoContext for Body<'_> {
                 self.basic.encode_ctx(ctx)
             }
             SpecificFields::Message {
+                subtype,
                 ref envelope,
                 ref body_structure,
                 number_of_lines,
             } => {
-                ctx.write_all(b"\"MESSAGE\" \"RFC822\" ")?;
+                ctx.write_all(match subtype {
+                    MessageSubtype::Rfc822 => b"\"MESSAGE\" \"RFC822\" ",
+                    MessageSubtype::Global => b"\"MESSAGE\" \"GLOBAL\" ",
+                })?;
                 self.basic.encode_ctx(ctx)?;
                 ctx.write_all(b" ")?;
                 envelope.encode_ctx(ctx)?;

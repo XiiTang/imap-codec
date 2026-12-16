@@ -33,7 +33,10 @@ tagged OK would be parsed as plaintext IMAP. Fork test:
 RFC 9051 commands and responses Boundless sends and reads: ESEARCH and
 SEARCHRES (`$` is never expanded locally), LIST-EXTENDED selection and RETURN
 options, 63-bit sizes and partial offsets, UTF-8 response text and empty
-response text. Boundless `src/protocols/imap/{input,command,output,download}.rs`
+response text. BODY and BODYSTRUCTURE retain the GLOBAL or RFC822 subtype
+through recursive decoding and encoding so output.rs can report the media type
+and nested message. The upstream rev1 grammar recognizes only RFC822.
+Fork regression: `nested_message_subtypes_roundtrip`. Boundless `src/protocols/imap/{input,command,output,download}.rs`
 uses these types and wide fields; `capabilities.rs` inspects encoded fragments
 and `session.rs` sends ENABLE using the retained wire types. Upstream at the
 base lacks these syntax additions. Fork tests:

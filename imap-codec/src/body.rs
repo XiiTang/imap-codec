@@ -4,7 +4,7 @@ use abnf_core::streaming::sp;
 use imap_types::{
     body::{
         BasicFields, Body, BodyExtension, BodyStructure, Disposition, Language, Location,
-        MultiPartExtensionData, SinglePartExtensionData, SpecificFields,
+        MessageSubtype, MultiPartExtensionData, SinglePartExtensionData, SpecificFields,
     },
     core::{IString, NString, Vec1},
 };
@@ -143,7 +143,7 @@ fn body_type_msg_limited(
         body_fld_lines,
     ));
 
-    let (remaining, (_, _, basic, _, envelope, _, body_structure, _, number_of_lines)) =
+    let (remaining, (subtype, _, basic, _, envelope, _, body_structure, _, number_of_lines)) =
         parser(input)?;
 
     Ok((
@@ -151,6 +151,7 @@ fn body_type_msg_limited(
         (
             basic,
             SpecificFields::Message {
+                subtype,
                 envelope: Box::new(envelope),
                 body_structure: Box::new(body_structure),
                 number_of_lines,
@@ -563,18 +564,12 @@ pub(crate) fn media_subtype(input: &[u8]) -> IMAPResult<&[u8], IString> {
 }
 
 #[inline]
-/// `media-message = DQUOTE "MESSAGE" DQUOTE SP
-///                  DQUOTE "RFC822" DQUOTE`
-///
-/// Simplified:
-///
-/// `media-message = "\"MESSAGE\" \"RFC822\""`
-///
-/// Defined in [MIME-IMT]
-///
-/// "message" "rfc822" basic specific-for-message-rfc822 extension
-pub(crate) fn media_message(input: &[u8]) -> IMAPResult<&[u8], &[u8]> {
-    tag_no_case(b"\"MESSAGE\" \"RFC822\"")(input)
+/// RFC 9051 section 9, media-message.
+pub(crate) fn media_message(input: &[u8]) -> IMAPResult<&[u8], MessageSubtype> {
+    alt((
+        map(tag_no_case(b"\"MESSAGE\" \"RFC822\""), |_| MessageSubtype::Rfc822),
+        map(tag_no_case(b"\"MESSAGE\" \"GLOBAL\""), |_| MessageSubtype::Global),
+    ))(input)
 }
 
 /// `media-text = DQUOTE "TEXT" DQUOTE SP media-subtype`

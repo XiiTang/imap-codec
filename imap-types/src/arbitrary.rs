@@ -393,6 +393,7 @@ fn arbitrary_body_structure_limited<'a>(
                         subtype: IString::arbitrary(u)?,
                     },
                     2 => SpecificFields::Message {
+                        subtype: Arbitrary::arbitrary(u)?,
                         envelope: Box::<Envelope>::arbitrary(u)?,
                         body_structure: Box::new(arbitrary_body_structure_limited(u, depth - 1)?),
                         number_of_lines: u64::arbitrary(u)? & i64::MAX as u64,
