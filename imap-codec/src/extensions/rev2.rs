@@ -120,6 +120,7 @@ impl EncodeIntoContext for ExtensionValue<'_> {
     fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
         match self {
             Self::Simple(s) => s.encode_ctx(ctx),
+            Self::All(set) => set.encode_ctx(ctx),
             Self::List(v) => {
                 ctx.write_all(b"(")?;
                 join_serializable(v, b" ", ctx)?;
@@ -214,36 +215,38 @@ pub(crate) fn encode_search(
     ctx.write_all(b" ")?;
     join_serializable(criteria.as_ref(), b" ", ctx)
 }
-fn search_data(input: &[u8]) -> IMAPResult<&[u8], SearchReturnData> {
-    verify(
-        map(
-            separated_pair(label, sp, extension_value),
-            |(name, value)| SearchReturnData { name, value },
-        ),
-        |d: &SearchReturnData| match d.name.as_ref().to_ascii_uppercase().as_str() {
-            "MIN" | "MAX" => {
-                matches!(&d.value,ExtensionValue::Simple(v) if v.as_ref().parse::<u32>().is_ok_and(|n|n>0))
+fn search_data(input: &[u8], uid: bool) -> IMAPResult<&[u8], SearchReturnData> {
+    let (input, name) = nom::sequence::terminated(label, sp)(input)?;
+    // RFC 9051 §§4.1.1 and 9. ALL carries a sequence set, whose
+    // wildcard cannot be represented by an atom. UID sets are explicit.
+    let (rest, value) = if name.as_ref().eq_ignore_ascii_case("ALL") {
+        let (rest, (wire, set)) = nom::combinator::consumed(sequence_set)(input)?;
+        if uid && wire.contains(&b'*') {
+            return Err(nom::Err::Error(IMAPParseError {
+                input,
+                kind: IMAPErrorKind::Nom(nom::error::ErrorKind::Verify),
+            }));
+        }
+        (rest, ExtensionValue::All(set))
+    } else {
+        verify(extension_value, |v: &ExtensionValue| {
+            match name.as_ref().to_ascii_uppercase().as_str() {
+                "MIN" | "MAX" => matches!(v, ExtensionValue::Simple(n) if n.as_ref().parse::<u32>().is_ok_and(|n| n > 0)),
+                "COUNT" => matches!(v, ExtensionValue::Simple(n) if n.as_ref().parse::<u32>().is_ok()),
+                "MODSEQ" => matches!(v, ExtensionValue::Simple(n) if n.as_ref().parse::<u64>().is_ok_and(|n| n > 0)),
+                _ => true,
             }
-            "COUNT" => {
-                matches!(&d.value,ExtensionValue::Simple(v) if v.as_ref().parse::<u32>().is_ok())
-            }
-            "ALL" => {
-                matches!(&d.value,ExtensionValue::Simple(v) if !v.as_ref().contains(['*','$']) && imap_types::sequence::SequenceSet::try_from(v.as_ref()).is_ok())
-            }
-            "MODSEQ" => {
-                matches!(&d.value,ExtensionValue::Simple(v) if v.as_ref().parse::<u64>().is_ok_and(|n|n>0))
-            }
-            _ => true,
-        },
-    )(input)
+        })(input)?
+    };
+    Ok((rest, SearchReturnData { name, value }))
 }
 pub(crate) fn esearch(input: &[u8]) -> IMAPResult<&[u8], Data> {
-    let (rest, (_, tag, uid, items)) = tuple((
+    let (input, (_, tag, uid)) = tuple((
         tag_no_case(b"ESEARCH"),
         opt(delimited(tag_no_case(b" (TAG "), astring, tag(b")"))),
         map(opt(tag_no_case(b" UID")), |v| v.is_some()),
-        nom::multi::many0(preceded(sp, search_data)),
     ))(input)?;
+    let (rest, items) = nom::multi::many0(preceded(sp, |i| search_data(i, uid)))(input)?;
     Ok((rest, Data::ESearch { tag, uid, items }))
 }
 pub(crate) fn encode_esearch(
@@ -507,6 +510,20 @@ mod tests {
         }
     }
     #[test]
+    fn esearch_all_preserves_wildcard_endpoints() {
+        let codec = ResponseCodec::default();
+        for wire in [
+            b"* ESEARCH ALL *\r\n".as_slice(),
+            b"* ESEARCH ALL 1:*\r\n",
+            b"* ESEARCH ALL *:2,1\r\n",
+        ] {
+            let (rest, response) = codec.decode(wire).unwrap();
+            assert!(rest.is_empty());
+            assert_eq!(codec.encode(&response).dump(), wire);
+        }
+    }
+
+    #[test]
     fn nested_message_subtypes_roundtrip() {
         let codec = ResponseCodec::default();
         for item in ["BODY", "BODYSTRUCTURE"] {
@@ -545,7 +562,7 @@ mod tests {
         }
         for bytes in [
             b"* ESEARCH ALL $\r\n".as_slice(),
-            b"* ESEARCH ALL 1:*\r\n",
+            b"* ESEARCH UID ALL 1:*\r\n",
             b"* ESEARCH MIN 0\r\n",
             b"* ESEARCH COUNT 4294967296\r\n",
             b"* STATUS inbox (SIZE 9223372036854775808)\r\n",

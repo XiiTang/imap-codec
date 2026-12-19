@@ -30,6 +30,11 @@ tagged OK would be parsed as plaintext IMAP. Fork test:
 
 ### IMAP4rev2 syntax (8d8f83c)
 
+Boundless IMAP output reads ESEARCH ALL as an ordered sequence set.
+Its non-UID form admits wildcard endpoints, which cannot fit an atom.
+See `esearch_all_preserves_wildcard_endpoints` and Boundless
+`esearch_all_preserves_sequence_spelling`.
+
 RFC 9051 commands and responses Boundless sends and reads: ESEARCH and
 SEARCHRES (`$` is never expanded locally), LIST-EXTENDED selection and RETURN
 options, 63-bit sizes and partial offsets, UTF-8 response text and empty

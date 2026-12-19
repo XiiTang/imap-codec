@@ -65,6 +65,8 @@ pub enum ExtensionComponent<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, ToStatic)]
 pub enum ExtensionValue<'a> {
     Simple(Atom<'a>),
+    /// ESEARCH ALL keeps the sequence order and range endpoints.
+    All(SequenceSet),
     List(Vec<ExtensionComponent<'a>>),
 }
 
