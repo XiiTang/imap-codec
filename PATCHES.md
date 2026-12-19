@@ -106,8 +106,9 @@ decode and Boundless's connection ends (Boundless #432).
 parses an optional `<number63>` after the section, and the encoder writes it,
 both exactly as for `BodyExt`. Fork test:
 `fetch::tests::binary_response_keeps_its_partial_origin`. Boundless:
-`each_operation_answers_the_server_data_it_asked_for` (out-of-order partial
-BINARY replies placed by origin) and the independent Dovecot test's partial
+`each_operation_answers_the_server_data_it_asked_for` (two sequential partial
+BINARY FETCH requests, the first reply omitting the origin and the second
+returning the requested `<2>`) and the independent Dovecot test's partial
 `binary_sections`.
 
 ## Upstream changes not taken
