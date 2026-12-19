@@ -177,6 +177,8 @@ mod tests {
     #[test]
     fn commands_and_literals_round_trip() {
         for input in [
+            "A GENURLAUTH imap://joe@h//archive/;UID=1;URLAUTH=anonymous INTERNAL\r\n",
+            "A URLFETCH imap://joe@h//archive/;UID=1;URLAUTH=anonymous:INTERNAL:0123456789abcdef0123456789abcdef01234567\r\n",
             "A GENURLAUTH imap://joe@h/INBOX/;UID=1;URLAUTH=submit+joe INTERNAL\r\n",
             "A GENURLAUTH imap://joe@h/INBOX/;UID=1;URLAUTH=anonymous INTERNAL imap://joe@h/INBOX/;UID=2;URLAUTH=anonymous INTERNAL\r\n",
             "A URLFETCH imap://joe@h/INBOX/;UID=1 imap://joe@h/INBOX/;UID=2\r\n",

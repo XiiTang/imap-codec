@@ -79,6 +79,10 @@ Boundless `capabilities.rs`, covered by
 and `qresync_requires_enabled_and_preserves_server_deltas`.
 
 ### URLAUTH (2afb8ed, with later response astring handling)
+RFC 5092 §11 allows slash as the first mailbox character after the authority
+separator. Keep its spelling for IMAP URLAUTH and SMTP BURL. See
+`commands_and_literals_round_trip` and Boundless `urlauth_keeps_leading_slashes`.
+
 
 Upstream's 2.0.0-alpha.10 codec and 2.0.0-alpha.8 types have no URLAUTH
 extension. Keep RFC 4467 GENURLAUTH, URLFETCH, RESETKEY and URLMECH, and

@@ -299,7 +299,6 @@ fn parse(s: &str, rump: bool) -> Result<bool, InvalidUrl> {
         }
     }
     let (mailbox, mut message) = split_ci(path, "/;UID=").ok_or(InvalidUrl)?;
-    ensure(!mailbox.starts_with('/'))?;
     let mailbox = if let Some((mailbox, validity)) = split_ci(mailbox, ";UIDVALIDITY=") {
         number(validity, true)?;
         mailbox
