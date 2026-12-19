@@ -32,6 +32,8 @@ tagged OK would be parsed as plaintext IMAP. Fork test:
 
 Boundless IMAP output reads ESEARCH ALL as an ordered sequence set.
 Its non-UID form admits wildcard endpoints, which cannot fit an atom.
+Both forms use the strict SequenceSet parser to reject leading zeros before
+projection. See `rejects_invalid_sets_bounds_options_and_utf8`.
 See `esearch_all_preserves_wildcard_endpoints` and Boundless
 `esearch_all_preserves_sequence_spelling`.
 

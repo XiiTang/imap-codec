@@ -220,13 +220,12 @@ fn search_data(input: &[u8], uid: bool) -> IMAPResult<&[u8], SearchReturnData> {
     // RFC 9051 §§4.1.1 and 9. ALL carries a sequence set, whose
     // wildcard cannot be represented by an atom. UID sets are explicit.
     let (rest, value) = if name.as_ref().eq_ignore_ascii_case("ALL") {
-        let (rest, (wire, set)) = nom::combinator::consumed(sequence_set)(input)?;
-        if uid && wire.contains(&b'*') {
-            return Err(nom::Err::Error(IMAPParseError {
-                input,
-                kind: IMAPErrorKind::Nom(nom::error::ErrorKind::Verify),
-            }));
-        }
+        let token = nom::bytes::streaming::take_while1(|b: u8| {
+            b.is_ascii_digit() || matches!(b, b':' | b',') || (!uid && b == b'*')
+        });
+        let (rest, set) = map_res(map_res(token, core::str::from_utf8), |s: &str| {
+            s.parse::<imap_types::sequence::SequenceSet>()
+        })(input)?;
         (rest, ExtensionValue::All(set))
     } else {
         verify(extension_value, |v: &ExtensionValue| {
@@ -566,6 +565,10 @@ mod tests {
         for bytes in [
             b"* ESEARCH ALL $\r\n".as_slice(),
             b"* ESEARCH UID ALL 1:*\r\n",
+            b"* ESEARCH ALL 01\r\n",
+            b"* ESEARCH ALL 01:2\r\n",
+            b"* ESEARCH ALL *:02\r\n",
+            b"* ESEARCH UID ALL 1,02\r\n",
             b"* ESEARCH MIN 0\r\n",
             b"* ESEARCH COUNT 4294967296\r\n",
             b"* STATUS inbox (SIZE 9223372036854775808)\r\n",
