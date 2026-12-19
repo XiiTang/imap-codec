@@ -512,14 +512,17 @@ mod tests {
     #[test]
     fn esearch_all_preserves_wildcard_endpoints() {
         let codec = ResponseCodec::default();
-        for wire in [
-            b"* ESEARCH ALL *\r\n".as_slice(),
-            b"* ESEARCH ALL 1:*\r\n",
-            b"* ESEARCH ALL *:2,1\r\n",
-        ] {
+        let reversed = b"* ESEARCH ALL *:2,1\r\n".as_slice();
+        let normalized = b"* ESEARCH ALL 1:*\r\n".as_slice();
+        for wire in [b"* ESEARCH ALL *\r\n".as_slice(), normalized, reversed] {
             let (rest, response) = codec.decode(wire).unwrap();
             assert!(rest.is_empty());
-            assert_eq!(codec.encode(&response).dump(), wire);
+            let expected = if cfg!(feature = "quirk_always_normalize_sequence_sets") && wire == reversed {
+                normalized
+            } else {
+                wire
+            };
+            assert_eq!(codec.encode(&response).dump(), expected);
         }
     }
 
