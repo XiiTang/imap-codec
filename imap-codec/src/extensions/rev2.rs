@@ -223,8 +223,8 @@ fn search_data(input: &[u8], uid: bool) -> IMAPResult<&[u8], SearchReturnData> {
         let token = nom::bytes::streaming::take_while1(|b: u8| {
             b.is_ascii_digit() || matches!(b, b':' | b',') || (!uid && b == b'*')
         });
-        let (rest, set) = map_res(map_res(token, core::str::from_utf8), |s: &str| {
-            s.parse::<imap_types::sequence::SequenceSet>()
+        let (rest, set) = nom::combinator::map_opt(map_res(token, core::str::from_utf8), |s: &str| {
+            s.parse::<imap_types::sequence::SequenceSet>().ok()
         })(input)?;
         (rest, ExtensionValue::All(set))
     } else {
