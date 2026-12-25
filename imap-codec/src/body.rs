@@ -11,7 +11,7 @@ use imap_types::{
 use nom::{
     branch::alt,
     bytes::streaming::{tag, tag_no_case},
-    combinator::{map, opt},
+    combinator::{map, not, opt, value},
     multi::{many0, many1, separated_list0, separated_list1},
     sequence::{delimited, preceded, tuple},
 };
@@ -47,7 +47,7 @@ fn body_limited(input: &[u8], remaining_recursions: usize) -> IMAPResult<&[u8], 
 
     delimited(
         tag(b"("),
-        alt((body_type_1part, body_type_mpart)),
+        alt((body_type_1part, body_type_mpart, body_type_mpart_childless)),
         tag(b")"),
     )(input)
 }
@@ -75,7 +75,12 @@ fn body_type_1part_limited(
     let body_type_msg = |input| body_type_msg_limited(input, remaining_recursions);
 
     let mut parser = tuple((
-        alt((body_type_msg, body_type_text, body_type_basic)),
+        alt((
+            body_type_msg,
+            body_type_text,
+            body_type_basic,
+            body_type_untyped,
+        )),
         opt(preceded(sp, body_ext_1part)),
     ));
 
@@ -92,9 +97,12 @@ fn body_type_1part_limited(
 
 /// `body-type-basic = media-basic SP body-fields`
 ///
+/// Domino sends two spaces after the subtype of a single part, so every kind of
+/// single part accepts more than one there.
+///
 /// MESSAGE subtype MUST NOT be "RFC822"
 pub(crate) fn body_type_basic(input: &[u8]) -> IMAPResult<&[u8], (BasicFields, SpecificFields)> {
-    let mut parser = tuple((media_basic, sp, body_fields));
+    let mut parser = tuple((media_basic, many1(sp), body_fields));
 
     let (remaining, ((type_, subtype), _, basic)) = parser(input)?;
 
@@ -108,6 +116,15 @@ pub(crate) fn body_type_basic(input: &[u8]) -> IMAPResult<&[u8], (BasicFields, S
             },
         ),
     ))
+}
+
+/// A part whose media type and subtype are both NIL.
+///
+/// Microsoft 365 sends `(NIL NIL NIL NIL NIL "7BIT" 563 NIL NIL NIL NIL)`.
+fn body_type_untyped(input: &[u8]) -> IMAPResult<&[u8], (BasicFields, SpecificFields)> {
+    map(preceded(tuple((nil, sp, nil, sp)), body_fields), |basic| {
+        (basic, SpecificFields::Untyped)
+    })(input)
 }
 
 /// `body-type-msg = media-message SP
@@ -129,11 +146,20 @@ fn body_type_msg_limited(
         }));
     }
 
-    let body = |input| body_limited(input, remaining_recursions);
+    // Domino sends `()` for the body of a message that has none.
+    let body = |input| {
+        alt((
+            value(None, tag(b"()")),
+            map(
+                |input| body_limited(input, remaining_recursions),
+                |body| Some(Box::new(body)),
+            ),
+        ))(input)
+    };
 
     let mut parser = tuple((
         media_message,
-        sp,
+        many1(sp),
         body_fields,
         sp,
         envelope,
@@ -153,7 +179,7 @@ fn body_type_msg_limited(
             SpecificFields::Message {
                 subtype,
                 envelope: Box::new(envelope),
-                body_structure: Box::new(body_structure),
+                body_structure,
                 number_of_lines,
             },
         ),
@@ -164,7 +190,7 @@ fn body_type_msg_limited(
 ///                   body-fields SP
 ///                   body-fld-lines`
 pub(crate) fn body_type_text(input: &[u8]) -> IMAPResult<&[u8], (BasicFields, SpecificFields)> {
-    let mut parser = tuple((media_text, sp, body_fields, sp, body_fld_lines));
+    let mut parser = tuple((media_text, many1(sp), body_fields, sp, body_fld_lines));
 
     let (remaining, (subtype, _, basic, _, number_of_lines)) = parser(input)?;
 
@@ -219,26 +245,17 @@ pub(crate) fn body_fields(input: &[u8]) -> IMAPResult<&[u8], BasicFields> {
 ///                    *(SP string SP string)
 ///                  ")" / nil
 /// ```
-pub(crate) fn body_fld_param(input: &[u8]) -> IMAPResult<&[u8], Vec<(IString, IString)>> {
-    #[cfg(not(feature = "quirk_body_fld_param_value_nil"))]
-    let value = string;
-
-    #[cfg(feature = "quirk_body_fld_param_value_nil")]
-    let value = alt((
-        string,
-        map(nil, |_| {
-            log::warn!("Rectified NIL body-fld-param value to empty string");
-            IString::try_from("").unwrap()
-        }),
-    ));
-
+///
+/// mail.ru sends NIL for a value, as in `("boundary" NIL)`. It is kept apart
+/// from an empty string.
+pub(crate) fn body_fld_param(input: &[u8]) -> IMAPResult<&[u8], Vec<(IString, NString)>> {
     let mut parser = alt((
         delimited(
             tag(b"("),
             // Quirk: See https://github.com/emersion/go-imap/issues/557
             separated_list0(
                 sp,
-                map(tuple((string, sp, value)), |(key, _, value)| (key, value)),
+                map(tuple((string, sp, nstring)), |(key, _, value)| (key, value)),
             ),
             tag(b")"),
         ),
@@ -329,7 +346,18 @@ pub(crate) fn body_fld_lines(input: &[u8]) -> IMAPResult<&[u8], u64> {
 /// ```
 ///
 /// Note: MUST NOT be returned on non-extensible "BODY" fetch.
+///
+/// Exchange sends `"inline"` for `("inline" NIL)`. Only the extension data of a
+/// single part accepts that: in a multipart, Exchange was seen sending a
+/// description at this position.
 pub(crate) fn body_ext_1part(input: &[u8]) -> IMAPResult<&[u8], SinglePartExtensionData> {
+    let body_fld_dsp = |input| {
+        alt((
+            body_fld_dsp,
+            map(string, |disposition| Some((disposition, vec![]))),
+        ))(input)
+    };
+
     map(
         tuple((
             body_fld_md5,
@@ -367,10 +395,12 @@ pub(crate) fn body_fld_md5(input: &[u8]) -> IMAPResult<&[u8], NString> {
 }
 
 /// `body-fld-dsp = "(" string SP body-fld-param ")" / nil`
+///
+/// Exchange also sends `(NIL NIL)`, which states no disposition.
 #[allow(clippy::type_complexity)]
 pub(crate) fn body_fld_dsp(
     input: &[u8],
-) -> IMAPResult<&[u8], Option<(IString, Vec<(IString, IString)>)>> {
+) -> IMAPResult<&[u8], Option<(IString, Vec<(IString, NString)>)>> {
     alt((
         delimited(
             tag(b"("),
@@ -380,6 +410,7 @@ pub(crate) fn body_fld_dsp(
             ),
             tag(b")"),
         ),
+        value(None, tag_no_case(b"(NIL NIL)")),
         map(nil, |_| None),
     ))(input)
 }
@@ -474,12 +505,35 @@ fn body_type_mpart_limited(
     Ok((
         remaining,
         BodyStructure::Multi {
-            // Safety: `unwrap` can't panic due to the use of `many1`.
-            bodies: Vec1::try_from(bodies).unwrap(),
+            bodies,
             subtype,
             extension_data,
         },
     ))
+}
+
+/// A multipart without parts, `[nil SP] media-subtype [SP body-ext-mpart]`.
+///
+/// Gmail, Yandex and QQ Mail leave the parts out, as in
+/// `("ALTERNATIVE" ("BOUNDARY" "x") NIL NIL)`. Dovecot sends NIL in their place.
+///
+/// Extension data may end in arbitrary strings and numbers, so a single part
+/// that lacks its type or subtype would also match. Its body-fields tell it
+/// apart, and it stays refused.
+fn body_type_mpart_childless(input: &[u8]) -> IMAPResult<&[u8], BodyStructure> {
+    map(
+        tuple((
+            opt(tuple((nil, sp))),
+            media_subtype,
+            not(preceded(sp, body_fields)),
+            opt(preceded(sp, body_ext_mpart)),
+        )),
+        |(_, subtype, _, extension_data)| BodyStructure::Multi {
+            bodies: vec![],
+            subtype,
+            extension_data,
+        },
+    )(input)
 }
 
 /// ```abnf
@@ -712,12 +766,12 @@ mod tests {
                 seq: NonZeroU32::try_from(3372220415).unwrap(),
                 items: Vec1::from(MessageDataItem::BodyStructure(
                     BodyStructure::Multi {
-                        bodies: Vec1::from(BodyStructure::Multi {
-                            bodies: Vec1::from(BodyStructure::Multi {
-                                bodies: Vec1::from(BodyStructure::Multi {
-                                    bodies: Vec1::from(BodyStructure::Multi {
-                                        bodies: Vec1::from(BodyStructure::Multi {
-                                            bodies: Vec1::from(BodyStructure::Single {
+                        bodies: vec![BodyStructure::Multi {
+                            bodies: vec![BodyStructure::Multi {
+                                bodies: vec![BodyStructure::Multi {
+                                    bodies: vec![BodyStructure::Multi {
+                                        bodies: vec![BodyStructure::Multi {
+                                            bodies: vec![BodyStructure::Single {
                                                 body: Body {
                                                     basic: BasicFields {
                                                         parameter_list: vec![],
@@ -753,22 +807,22 @@ mod tests {
                                                         })
                                                     })
                                                 }),
-                                            }),
+                                            }],
                                             subtype: IString::try_from("mixed").unwrap(),
                                             extension_data: None,
-                                        }),
+                                        }],
                                         subtype: IString::try_from("mixed").unwrap(),
                                         extension_data: None,
-                                    }),
+                                    }],
                                     subtype: IString::try_from("mixed").unwrap(),
                                     extension_data: None,
-                                }),
+                                }],
                                 subtype: IString::try_from("mixed").unwrap(),
                                 extension_data: None,
-                            }),
+                            }],
                             subtype: IString::try_from("mixed").unwrap(),
                             extension_data: None,
-                        }),
+                        }],
                         subtype: IString::try_from("mixed").unwrap(),
                         extension_data: None,
                     },
@@ -821,47 +875,153 @@ mod tests {
         }
     }
 
+    fn structure(input: &str) -> BodyStructure<'_> {
+        let (rest, structure) = body(8)(input.as_bytes()).unwrap();
+        assert!(rest.is_empty(), "{input}");
+        structure
+    }
+
     #[test]
-    fn test_body_fld_param_nil_quirk() {
-        let input = b"(\"boundary\" NIL \"charset\" \"utf-8\"))";
-
-        #[cfg(not(feature = "quirk_body_fld_param_value_nil"))]
-        assert!(body_fld_param(input).is_err());
-
-        #[cfg(feature = "quirk_body_fld_param_value_nil")]
+    fn a_parameter_value_of_nil_is_not_an_empty_string() {
+        let (rest, parameters) = body_fld_param(b"(\"boundary\" NIL \"charset\" \"\"))").unwrap();
+        assert_eq!(rest, b")");
         assert_eq!(
-            body_fld_param(input).unwrap(),
-            (
-                &b")"[..],
-                vec![
-                    (
-                        IString::try_from("boundary").unwrap(),
-                        IString::try_from("").unwrap(),
-                    ),
-                    (
-                        IString::try_from("charset").unwrap(),
-                        IString::try_from("utf-8").unwrap(),
-                    ),
-                ]
-            )
+            parameters,
+            vec![
+                (IString::try_from("boundary").unwrap(), NString(None)),
+                (
+                    IString::try_from("charset").unwrap(),
+                    NString::try_from("").unwrap()
+                ),
+            ]
         );
+        assert!(body_fld_param(b"(NIL \"x\"))").is_err());
+    }
+
+    #[test]
+    fn a_multipart_without_parts_is_read_in_each_spelling() {
+        for (input, expected) in [
+            (r#"("ALTERNATIVE" ("BOUNDARY" "x") NIL NIL)"#, "ALTERNATIVE"),
+            (r#"("RELATED" NIL ("ATTACHMENT" NIL) NIL)"#, "RELATED"),
+            (r#"("ALTERNATIVE")"#, "ALTERNATIVE"),
+            (
+                r#"(NIL "alternative" ("boundary" "x") NIL NIL NIL)"#,
+                "alternative",
+            ),
+        ] {
+            let BodyStructure::Multi {
+                bodies, subtype, ..
+            } = structure(input)
+            else {
+                panic!("{input}")
+            };
+            assert!(bodies.is_empty(), "{input}");
+            assert_eq!(subtype, IString::try_from(expected).unwrap());
+        }
+        // A single part that lacks its subtype or type is not a multipart.
+        for input in [
+            r#"("APPLICATION" NIL NIL NIL "base64" 356)"#,
+            r#"("TEXT" ("CHARSET" "x") NIL NIL "base64" 356 5)"#,
+            r#"(NIL "PLAIN" NIL NIL NIL "7BIT" 5 1)"#,
+            r#"("ALTERNATIVE" "BOUNDARY")"#,
+            "()",
+            "(NIL)",
+        ] {
+            assert!(body(8)(input.as_bytes()).is_err(), "{input}");
+        }
+    }
+
+    #[test]
+    fn a_part_without_a_type_keeps_its_other_fields() {
+        let BodyStructure::Single { body, .. } =
+            structure(r#"(NIL NIL NIL NIL NIL "7BIT" 563 NIL NIL NIL NIL)"#)
+        else {
+            panic!()
+        };
+        assert_eq!(body.specific, SpecificFields::Untyped);
+        assert_eq!(body.basic.size, 563);
+    }
+
+    #[test]
+    fn a_message_without_a_body_keeps_its_envelope() {
+        // Domino also sends two spaces after the subtype.
+        let BodyStructure::Single { body, .. } = structure(
+            r#"("message" "rfc822"  NIL NIL NIL "7BIT" 787 (NIL "s" NIL NIL NIL NIL NIL NIL NIL NIL) () 0 NIL NIL NIL)"#,
+        ) else {
+            panic!()
+        };
+        let SpecificFields::Message {
+            envelope,
+            body_structure,
+            ..
+        } = body.specific
+        else {
+            panic!()
+        };
+        assert_eq!(envelope.subject, NString::try_from("s").unwrap());
+        assert_eq!(body_structure, None);
+    }
+
+    #[test]
+    fn exchange_dispositions_are_read_only_where_it_sends_them() {
+        let disposition = |input| {
+            let BodyStructure::Single { extension_data, .. } = structure(input) else {
+                panic!()
+            };
+            extension_data.unwrap().tail.unwrap().disposition
+        };
+        assert_eq!(
+            disposition(r#"("text" "plain" NIL NIL NIL "7BIT" 850 31 NIL "inline" NIL NIL)"#),
+            Some((IString::try_from("inline").unwrap(), vec![]))
+        );
+        assert_eq!(
+            disposition(
+                r#"("application" "msword" NIL NIL NIL "base64" 50446 NIL (NIL NIL) NIL NIL)"#
+            ),
+            None
+        );
+        // Exchange puts a description here in a multipart.
+        assert!(
+            body(8)(
+                br#"(("text" "plain" NIL NIL NIL "7BIT" 1 1) "mixed" ("boundary" "x") "Multipart message" NIL)"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn structures_without_a_standard_form_encode_to_one_that_reads_back() {
+        for (input, canonical) in [
+            (
+                r#"("ALTERNATIVE" ("BOUNDARY" "x") NIL NIL)"#,
+                r#"(NIL "ALTERNATIVE" ("BOUNDARY" "x") NIL NIL)"#,
+            ),
+            (
+                r#"("message" "rfc822"  NIL NIL NIL "7BIT" 787 (NIL NIL NIL NIL NIL NIL NIL NIL NIL NIL) () 0)"#,
+                r#"("MESSAGE" "RFC822" NIL NIL NIL "7BIT" 787 (NIL NIL NIL NIL NIL NIL NIL NIL NIL NIL) () 0)"#,
+            ),
+            (
+                r#"(nil nil nil nil nil "7BIT" 563 nil)"#,
+                r#"(NIL NIL NIL NIL NIL "7BIT" 563 NIL)"#,
+            ),
+            (
+                r#"("a" "b" ("boundary" nil) NIL NIL "7BIT" 1)"#,
+                r#"("a" "b" ("boundary" NIL) NIL NIL "7BIT" 1)"#,
+            ),
+        ] {
+            let decoded = structure(input);
+            known_answer_test_encode((decoded.clone(), canonical.as_bytes()));
+            assert_eq!(structure(canonical), decoded);
+        }
     }
 
     /// Reproducer from a Mail.ru `FETCH` response.
     #[test]
-    fn test_body_fld_param_nil_quirk_mailru_fetch() {
+    fn test_body_fld_param_nil_mailru_fetch() {
         let input = b"* 2010 FETCH (UID 154395 FLAGS (\\Seen) ENVELOPE (\"Fri, 17 Apr 2026 14:15:28 +0000\" \"subject\" ((\"name\" NIL \"local\" \"example.org\")) NIL NIL ((\"\" NIL \"local\" \"example.org\")) NIL NIL NIL \"<id@example.org>\") BODYSTRUCTURE ((\"text\" \"plain\" (\"charset\" \"US-ASCII\") NIL NIL \"8bit\" 7078 0 NIL NIL NIL NIL)(\"text\" \"html\" (\"charset\" \"utf-8\") NIL NIL \"quoted-printable\" 37865 0 NIL NIL NIL NIL) \"alternative\" (\"boundary\" NIL)))\r\n";
 
-        let got = ResponseCodec::default().decode(input);
-
-        #[cfg(not(feature = "quirk_body_fld_param_value_nil"))]
-        assert!(got.is_err());
-
-        #[cfg(feature = "quirk_body_fld_param_value_nil")]
-        {
-            let (remaining, response) = got.unwrap();
-            assert!(remaining.is_empty());
-            assert!(matches!(response, Response::Data(Data::Fetch { .. })));
-        }
+        let (remaining, response) = ResponseCodec::default().decode(input).unwrap();
+        assert!(remaining.is_empty());
+        assert!(matches!(response, Response::Data(Data::Fetch { .. })));
     }
 }

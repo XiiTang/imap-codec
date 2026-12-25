@@ -113,6 +113,68 @@ BINARY FETCH requests, the first reply omitting the origin and the second
 returning the requested `<2>`) and the independent Dovecot test's partial
 `binary_sections`.
 
+### Status lines and lists that servers send outside the grammar (2026-12-25)
+
+Boundless follows mature clients for replies whose meaning is clear and whose
+extent is known. Upstream refuses the forms below, so one of them ends the
+Boundless connection (Boundless #3399). All are changes of the parser only.
+
+- `* BYE`, and `OK`, `NO` or `BAD` with or without a tag, may end the line
+  without a text. The text is then empty. iCloud sends `* BYE` and `a2 OK`;
+  Fastmail, mail.ru and NetEase send `* BYE`. The greeting and any other bytes
+  after the word stay refused.
+- `CAPABILITY` accepts several spaces between names, as Umail (global-mail.cn)
+  sends them.
+- `PERMANENTFLAGS` accepts one space before the first flag, `( \*)`. The code
+  was already kept as unknown text, so SELECT lost the flags.
+
+go-imap v2 accepts all three. Fork tests:
+`a_status_without_a_text_is_read_outside_the_greeting`,
+`capabilities_after_a_double_space_are_read`,
+`permanent_flags_may_start_with_a_space`. Boundless reads them in
+`src/protocols/imap/{session,output}.rs`.
+
+### Body structures and names that servers send outside the grammar (2026-12-25)
+
+One such message or folder ended the Boundless connection on every fetch or
+list that covered it (Boundless #3400). MailKit accepts each form and names the
+server; mail.ru is also upstream issue 700. What the server left out stays
+absent, so that Boundless does not report a value nobody sent.
+
+| Form | Server | Result |
+| --- | --- | --- |
+| `("ALTERNATIVE" ("BOUNDARY" "x") NIL NIL)`, `("ALTERNATIVE")` | Gmail, Yandex, QQ Mail | `Multi` with no `bodies` |
+| `(NIL "alternative" ...)` | Dovecot | `Multi` with no `bodies` |
+| `()` as the body of a message part | Domino | `body_structure: None` |
+| two spaces after the subtype of a single part | Domino, in the same reply | as one space |
+| `(NIL NIL NIL NIL NIL "7BIT" 563 ...)` | Microsoft 365 | `SpecificFields::Untyped` |
+| `"inline"` for `("inline" NIL)` in a single part | Exchange | a disposition without parameters |
+| `(NIL NIL)` as the disposition | Exchange | no disposition |
+| `("boundary" NIL)` | mail.ru | a parameter whose value is NIL |
+| a TAB in an unquoted LIST or LSUB name | Exchange | the whole name |
+
+- `bodies` is a `Vec`, a message's `body_structure` is an `Option` and a
+  parameter value is an `NString`. The encoder writes `NIL`, `()`, `NIL NIL`
+  and `NIL` for the absent parts, and the decoder reads those back.
+- A multipart without parts is told from a single part that lacks its type or
+  subtype by the body fields after it. The latter stays refused.
+- The nesting limit is unchanged.
+- Upstream's `quirk_body_fld_param_value_nil` turned a NIL value into an empty
+  string. It is removed, because the value is now kept as NIL.
+
+Fork tests: `a_multipart_without_parts_is_read_in_each_spelling`,
+`a_part_without_a_type_keeps_its_other_fields`,
+`a_message_without_a_body_keeps_its_envelope`,
+`exchange_dispositions_are_read_only_where_it_sends_them`,
+`a_parameter_value_of_nil_is_not_an_empty_string`,
+`structures_without_a_standard_form_encode_to_one_that_reads_back`,
+`an_unquoted_list_name_keeps_its_tabs`. Boundless
+`src/protocols/imap/output.rs` projects these types.
+
+These two entries extend what the parser accepts and correct no upstream
+defect. Reassess them at each upstream release: drop a form that the release
+reads with the same result.
+
 ## Upstream changes not taken
 
 The MODSEQ parenthesis encoding is already identical to upstream ad06aac38;

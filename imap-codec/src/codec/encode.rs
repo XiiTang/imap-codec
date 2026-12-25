@@ -1901,7 +1901,10 @@ impl EncodeIntoContext for BodyStructure<'_> {
                 subtype,
                 extension_data,
             } => {
-                for body in bodies.as_ref() {
+                if bodies.is_empty() {
+                    ctx.write_all(b"NIL")?;
+                }
+                for body in bodies {
                     body.encode_ctx(ctx)?;
                 }
                 ctx.write_all(b" ")?;
@@ -1944,7 +1947,10 @@ impl EncodeIntoContext for Body<'_> {
                 ctx.write_all(b" ")?;
                 envelope.encode_ctx(ctx)?;
                 ctx.write_all(b" ")?;
-                body_structure.encode_ctx(ctx)?;
+                match body_structure {
+                    Some(body_structure) => body_structure.encode_ctx(ctx)?,
+                    None => ctx.write_all(b"()")?,
+                }
                 ctx.write_all(b" ")?;
                 write!(ctx, "{number_of_lines}")
             }
@@ -1958,6 +1964,10 @@ impl EncodeIntoContext for Body<'_> {
                 self.basic.encode_ctx(ctx)?;
                 ctx.write_all(b" ")?;
                 write!(ctx, "{number_of_lines}")
+            }
+            SpecificFields::Untyped => {
+                ctx.write_all(b"NIL NIL ")?;
+                self.basic.encode_ctx(ctx)
             }
         }
     }
@@ -2147,7 +2157,7 @@ pub(crate) mod utils {
 
     pub struct List1OrNil<'a, T>(pub &'a Vec<T>, pub &'a [u8]);
 
-    pub struct List1AttributeValueOrNil<'a, T>(pub &'a Vec<(T, T)>);
+    pub struct List1AttributeValueOrNil<'a, A, V>(pub &'a Vec<(A, V)>);
 
     pub(crate) fn join_serializable<I: EncodeIntoContext>(
         elements: &[I],
@@ -2188,9 +2198,10 @@ pub(crate) mod utils {
         }
     }
 
-    impl<T> EncodeIntoContext for List1AttributeValueOrNil<'_, T>
+    impl<A, V> EncodeIntoContext for List1AttributeValueOrNil<'_, A, V>
     where
-        T: EncodeIntoContext,
+        A: EncodeIntoContext,
+        V: EncodeIntoContext,
     {
         fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
             if let Some((last, head)) = self.0.split_last() {

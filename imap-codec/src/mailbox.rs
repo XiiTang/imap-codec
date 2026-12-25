@@ -2,18 +2,18 @@ use alloc::vec::Vec;
 
 use abnf_core::streaming::{dquote, sp};
 use imap_types::{
-    core::QuotedChar,
+    core::{AString, IString, Quoted, QuotedChar},
     flag::FlagNameAttribute,
     mailbox::{ListCharString, ListMailbox, Mailbox},
     response::Data,
-    utils::indicators::is_list_char,
+    utils::indicators::{is_astring_char, is_list_char},
 };
 #[cfg(feature = "ext_condstore_qresync")]
 use nom::character::streaming::char;
 use nom::{
     branch::alt,
     bytes::streaming::{tag, tag_no_case, take_while1},
-    combinator::{map, opt, value},
+    combinator::{map, opt, value, verify},
     multi::many0,
     sequence::{delimited, preceded, terminated, tuple},
 };
@@ -181,6 +181,27 @@ pub(crate) fn mailbox_data(input: &[u8]) -> IMAPResult<&[u8], Data> {
     ))(input)
 }
 
+/// An unquoted name with a TAB in it, which Exchange sends in LIST.
+///
+/// The name is kept as a quoted string, the form that can carry a TAB.
+fn mailbox_with_tab(input: &[u8]) -> IMAPResult<&[u8], Mailbox> {
+    map(
+        verify(
+            take_while1(|b| is_astring_char(b) || b == b'\t'),
+            |bytes: &[u8]| bytes.contains(&b'\t'),
+        ),
+        |bytes: &[u8]| {
+            // # Safety
+            //
+            // `unwrap` is safe because ASTRING-CHAR and TAB are ASCII. Both are
+            // valid in a quoted string.
+            Mailbox::from(AString::String(IString::Quoted(Quoted::unvalidated(
+                core::str::from_utf8(bytes).unwrap(),
+            ))))
+        },
+    )(input)
+}
+
 /// `mailbox-list = "(" [mbx-list-flags] ")" SP
 ///                 (DQUOTE QUOTED-CHAR DQUOTE / nil) SP
 ///                 mailbox`
@@ -196,7 +217,7 @@ pub(crate) fn mailbox_list(
             value(None, nil),
         )),
         sp,
-        mailbox,
+        alt((mailbox_with_tab, mailbox)),
     ));
 
     let (remaining, (mbx_list_flags, _, maybe_delimiter, _, mailbox)) = parser(input)?;
@@ -215,5 +236,21 @@ mod tests {
         assert!(mailbox(b"inbox ").is_ok());
         assert!(mailbox(b"inbox.sent ").is_ok());
         assert!(mailbox(b"aaa").is_err());
+    }
+    #[test]
+    fn an_unquoted_list_name_keeps_its_tabs() {
+        let name = "INBOX/Da\tOggetto\tCategorie\t";
+        for command in ["LIST", "LSUB"] {
+            let line = alloc::format!("{command} (\\HasNoChildren) \"/\" {name}\r\n");
+            let (rest, data) = mailbox_data(line.as_bytes()).unwrap();
+            assert_eq!(rest, b"\r\n");
+            let (Data::List { mailbox, .. } | Data::Lsub { mailbox, .. }) = data else {
+                panic!()
+            };
+            assert_eq!(mailbox, Mailbox::try_from(name).unwrap());
+        }
+        // Only TAB is let through, and only in these names.
+        assert!(mailbox_list(b"() NIL a\x01b\r\n").is_ok_and(|(rest, _)| rest == b"\x01b\r\n"));
+        assert!(mailbox(b"a\tb ").is_ok_and(|(rest, _)| rest == b"\tb "));
     }
 }

@@ -30,7 +30,9 @@ pub struct Body<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, ToStatic)]
 pub struct BasicFields<'a> {
     /// List of attribute/value pairs ([MIME-IMB].)
-    pub parameter_list: Vec<(IString<'a>, IString<'a>)>,
+    ///
+    /// A value is NIL when the server sent NIL in its place.
+    pub parameter_list: Vec<(IString<'a>, NString<'a>)>,
 
     /// Content id ([MIME-IMB].)
     pub id: NString<'a>,
@@ -137,8 +139,8 @@ pub enum SpecificFields<'a> {
         subtype: MessageSubtype,
         /// the envelope structure,
         envelope: Box<Envelope<'a>>,
-        /// body structure,
-        body_structure: Box<BodyStructure<'a>>,
+        /// body structure, absent when the server sent `()` in its place,
+        body_structure: Option<Box<BodyStructure<'a>>>,
         /// and size in text lines of the encapsulated message.
         number_of_lines: u64,
     },
@@ -175,6 +177,13 @@ pub enum SpecificFields<'a> {
         /// Size of the body in text lines.
         number_of_lines: u64,
     },
+
+    /// A part whose media type and subtype the server both reported as NIL.
+    ///
+    /// ```text
+    /// (NIL NIL NIL NIL NIL "7BIT" 563 NIL NIL NIL NIL)
+    /// ```
+    Untyped,
 }
 
 /// The BODY(STRUCTURE).
@@ -251,8 +260,8 @@ pub enum BodyStructure<'a> {
     /// )
     /// ```
     Multi {
-        /// Inner bodies.
-        bodies: Vec1<BodyStructure<'a>>,
+        /// Inner bodies, empty when the server reported a multipart without parts.
+        bodies: Vec<BodyStructure<'a>>,
         /// Subtype.
         subtype: IString<'a>,
         /// Extension data.
@@ -293,7 +302,9 @@ pub struct MultiPartExtensionData<'a> {
     /// A parenthesized list of attribute/value pairs [e.g., ("foo"
     /// "bar" "baz" "rag") where "bar" is the value of "foo", and
     /// "rag" is the value of "baz"] as defined in [MIME-IMB].
-    pub parameter_list: Vec<(IString<'a>, IString<'a>)>,
+    ///
+    /// A value is NIL when the server sent NIL in its place.
+    pub parameter_list: Vec<(IString<'a>, NString<'a>)>,
 
     /// (Optional) additional data.
     pub tail: Option<Disposition<'a>>,
@@ -307,7 +318,7 @@ pub struct Disposition<'a> {
     /// A parenthesized list, consisting of a disposition type
     /// string, followed by a parenthesized list of disposition
     /// attribute/value pairs as defined in \[DISPOSITION\].
-    pub disposition: Option<(IString<'a>, Vec<(IString<'a>, IString<'a>)>)>,
+    pub disposition: Option<(IString<'a>, Vec<(IString<'a>, NString<'a>)>)>,
 
     /// (Optional) additional data.
     pub tail: Option<Language<'a>>,

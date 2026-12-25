@@ -15,8 +15,8 @@ use imap_types::{
 use nom::{
     branch::alt,
     bytes::streaming::{tag, tag_no_case, take_until, take_while},
-    combinator::{map, map_res, opt, value},
-    multi::separated_list1,
+    combinator::{map, map_res, opt, peek, value},
+    multi::{many1, separated_list1},
     sequence::{delimited, preceded, terminated, tuple},
 };
 
@@ -102,12 +102,23 @@ pub(crate) fn resp_text(input: &[u8]) -> IMAPResult<&[u8], (Option<Code>, Text)>
             ),
             alt((
                 preceded(sp, text),
-                map(nom::combinator::peek(crlf), |_| Text::unvalidated("")),
+                map(peek(crlf), |_| Text::unvalidated("")),
             )),
         ))(input)
     } else {
         map(text, |text| (None, text))(input)
     }
+}
+
+/// `SP resp-text`, or nothing before the CRLF.
+///
+/// iCloud, Fastmail and mail.ru send `* BYE` without a text, iCloud also a
+/// tagged `OK`. The greeting does not use this.
+fn sp_resp_text(input: &[u8]) -> IMAPResult<&[u8], (Option<Code>, Text)> {
+    alt((
+        preceded(sp, resp_text),
+        map(peek(crlf), |_| (None, Text::unvalidated(""))),
+    ))(input)
 }
 
 /// ```abnf
@@ -163,9 +174,11 @@ pub(crate) fn resp_text_code(input: &[u8]) -> IMAPResult<&[u8], Code> {
                 tag_no_case(b"PERMANENTFLAGS "),
                 delimited(
                     tag(b"("),
-                    map(opt(separated_list1(sp, flag_perm)), |maybe_flags| {
-                        maybe_flags.unwrap_or_default()
-                    }),
+                    // Accept a space before the first flag, as in `( \*)`.
+                    map(
+                        opt(preceded(opt(sp), separated_list1(sp, flag_perm))),
+                        |maybe_flags| maybe_flags.unwrap_or_default(),
+                    ),
                     tag(b")"),
                 ),
             ),
@@ -214,13 +227,21 @@ pub(crate) fn resp_text_code(input: &[u8]) -> IMAPResult<&[u8], Code> {
 ///
 /// Servers MUST implement the STARTTLS, AUTH=PLAIN, and LOGINDISABLED capabilities
 /// Servers which offer RFC 1730 compatibility MUST list "IMAP4" as the first capability.
+///
+/// Umail (global-mail.cn) puts two spaces between names.
 pub(crate) fn capability_data(input: &[u8]) -> IMAPResult<&[u8], Vec1<Capability>> {
     map(
         #[cfg(not(feature = "quirk_trailing_space_capability"))]
-        preceded(tag_no_case("CAPABILITY "), separated_list1(sp, capability)),
+        preceded(
+            tag_no_case("CAPABILITY "),
+            separated_list1(many1(sp), capability),
+        ),
         #[cfg(feature = "quirk_trailing_space_capability")]
         terminated(
-            preceded(tag_no_case("CAPABILITY "), separated_list1(sp, capability)),
+            preceded(
+                tag_no_case("CAPABILITY "),
+                separated_list1(many1(sp), capability),
+            ),
             opt(sp),
         ),
         Vec1::unvalidated,
@@ -240,6 +261,11 @@ pub(crate) fn resp_cond_bye(input: &[u8]) -> IMAPResult<&[u8], (Option<Code>, Te
 }
 
 // ----- response -----
+
+/// `resp-cond-bye` outside the greeting, whose text may be missing.
+fn bye(input: &[u8]) -> IMAPResult<&[u8], (Option<Code>, Text)> {
+    preceded(tag_no_case(b"BYE"), sp_resp_text)(input)
+}
 
 /// `response = *(continue-req / response-data) response-done`
 pub(crate) fn response(input: &[u8]) -> IMAPResult<&[u8], Response> {
@@ -331,7 +357,7 @@ pub(crate) fn response_data(input: &[u8]) -> IMAPResult<&[u8], Response> {
             map(resp_cond_state, |(kind, code, text)| {
                 Response::Status(Status::Untagged(StatusBody { kind, code, text }))
             }),
-            map(resp_cond_bye, |(code, text)| {
+            map(bye, |(code, text)| {
                 Response::Status(Status::Bye(Bye { code, text }))
             }),
             map(crate::extensions::rev2::esearch, Response::Data),
@@ -359,11 +385,11 @@ pub(crate) fn response_data(input: &[u8]) -> IMAPResult<&[u8], Response> {
 pub(crate) fn resp_cond_state(input: &[u8]) -> IMAPResult<&[u8], (StatusKind, Option<Code>, Text)> {
     let mut parser = tuple((
         alt((
-            value(StatusKind::Ok, tag_no_case("OK ")),
-            value(StatusKind::No, tag_no_case("NO ")),
-            value(StatusKind::Bad, tag_no_case("BAD ")),
+            value(StatusKind::Ok, tag_no_case("OK")),
+            value(StatusKind::No, tag_no_case("NO")),
+            value(StatusKind::Bad, tag_no_case("BAD")),
         )),
-        resp_text,
+        sp_resp_text,
     ));
 
     let (remaining, (kind, (maybe_code, text))) = parser(input)?;
@@ -395,7 +421,7 @@ pub(crate) fn response_tagged(input: &[u8]) -> IMAPResult<&[u8], Status> {
 ///
 /// Server closes connection immediately
 pub(crate) fn response_fatal(input: &[u8]) -> IMAPResult<&[u8], Status> {
-    let mut parser = delimited(tag(b"* "), resp_cond_bye, crlf);
+    let mut parser = delimited(tag(b"* "), bye, crlf);
 
     let (remaining, (code, text)) = parser(input)?;
 
@@ -849,5 +875,47 @@ mod tests {
 
         #[cfg(feature = "quirk_trailing_space_capability")]
         assert!(response_data(b"* CAPABILITY IMAP4REV1 \r\n").is_ok());
+    }
+    #[test]
+    fn a_status_without_a_text_is_read_outside_the_greeting() {
+        for bytes in [
+            b"* BYE\r\n".as_slice(),
+            b"* OK\r\n",
+            b"a2 OK\r\n",
+            b"a2 NO\r\n",
+            b"a2 BAD\r\n",
+        ] {
+            let (rest, _) = response(bytes).unwrap();
+            assert!(rest.is_empty());
+        }
+        for bytes in [
+            b"* BYEfoo\r\n".as_slice(),
+            b"a2 OKfoo\r\n",
+            b"a2 PREAUTH\r\n",
+        ] {
+            assert!(response(bytes).is_err());
+        }
+        for bytes in [b"* OK\r\n".as_slice(), b"* PREAUTH\r\n", b"* BYE\r\n"] {
+            assert!(greeting(bytes).is_err());
+        }
+    }
+
+    #[test]
+    fn capabilities_after_a_double_space_are_read() {
+        let (_, capabilities) =
+            capability_data(b"CAPABILITY IMAP4rev1 LITERAL+  STARTTLS IDLE\r\n").unwrap();
+        assert_eq!(capabilities.as_ref().len(), 4);
+        assert_eq!(capabilities.as_ref()[3], Capability::Idle);
+    }
+
+    #[test]
+    fn permanent_flags_may_start_with_a_space() {
+        let (_, (code, _)) = resp_text(b"[PERMANENTFLAGS ( \\*)] ok\r\n").unwrap();
+        assert_eq!(
+            code,
+            Some(Code::PermanentFlags(vec![
+                imap_types::flag::FlagPerm::Asterisk
+            ]))
+        );
     }
 }

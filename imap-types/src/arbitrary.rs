@@ -387,7 +387,7 @@ fn arbitrary_body_structure_limited<'a>(
         1 => BodyStructure::Single {
             body: Body {
                 basic: BasicFields::arbitrary(u)?,
-                specific: match u.int_in_range(1..=3)? {
+                specific: match u.int_in_range(1..=4)? {
                     1 => SpecificFields::Basic {
                         r#type: IString::arbitrary(u)?,
                         subtype: IString::arbitrary(u)?,
@@ -395,13 +395,18 @@ fn arbitrary_body_structure_limited<'a>(
                     2 => SpecificFields::Message {
                         subtype: Arbitrary::arbitrary(u)?,
                         envelope: Box::<Envelope>::arbitrary(u)?,
-                        body_structure: Box::new(arbitrary_body_structure_limited(u, depth - 1)?),
+                        body_structure: if u.arbitrary()? {
+                            Some(Box::new(arbitrary_body_structure_limited(u, depth - 1)?))
+                        } else {
+                            None
+                        },
                         number_of_lines: u64::arbitrary(u)? & i64::MAX as u64,
                     },
                     3 => SpecificFields::Text {
                         subtype: IString::arbitrary(u)?,
                         number_of_lines: u64::arbitrary(u)? & i64::MAX as u64,
                     },
+                    4 => SpecificFields::Untyped,
                     _ => unreachable!(),
                 },
             },
@@ -409,22 +414,14 @@ fn arbitrary_body_structure_limited<'a>(
         },
         2 => BodyStructure::Multi {
             bodies: {
-                let bodies = {
-                    let len = u.arbitrary_len::<BodyStructure>()?;
-                    let mut tmp = Vec::with_capacity(len);
+                let len = u.arbitrary_len::<BodyStructure>()?;
+                let mut bodies = Vec::with_capacity(len);
 
-                    for _ in 0..len {
-                        tmp.push(arbitrary_body_structure_limited(u, depth - 1)?);
-                    }
-
-                    tmp
-                };
-
-                if !bodies.is_empty() {
-                    Vec1::try_from(bodies).unwrap()
-                } else {
-                    Vec1::from(arbitrary_body_structure_leaf(u)?)
+                for _ in 0..len {
+                    bodies.push(arbitrary_body_structure_limited(u, depth - 1)?);
                 }
+
+                bodies
             },
             subtype: IString::arbitrary(u)?,
             extension_data: Option::<MultiPartExtensionData>::arbitrary(u)?,
