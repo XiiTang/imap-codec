@@ -16,7 +16,7 @@ use nom::{
     branch::alt,
     bytes::streaming::{tag, tag_no_case, take_until, take_while},
     combinator::{map, map_res, opt, peek, value},
-    multi::{many1, separated_list1},
+    multi::separated_list1,
     sequence::{delimited, preceded, terminated, tuple},
 };
 
@@ -25,7 +25,7 @@ use crate::extensions::id::id_response;
 #[cfg(feature = "ext_metadata")]
 use crate::extensions::metadata::metadata_code;
 use crate::{
-    core::{atom, charset, nz_number, tag_imap, text},
+    core::{atom, charset, nz_number, spaces, tag_imap, text},
     decode::IMAPResult,
     extensions::{
         enable::enable_data,
@@ -234,13 +234,13 @@ pub(crate) fn capability_data(input: &[u8]) -> IMAPResult<&[u8], Vec1<Capability
         #[cfg(not(feature = "quirk_trailing_space_capability"))]
         preceded(
             tag_no_case("CAPABILITY "),
-            separated_list1(many1(sp), capability),
+            separated_list1(spaces, capability),
         ),
         #[cfg(feature = "quirk_trailing_space_capability")]
         terminated(
             preceded(
                 tag_no_case("CAPABILITY "),
-                separated_list1(many1(sp), capability),
+                separated_list1(spaces, capability),
             ),
             opt(sp),
         ),

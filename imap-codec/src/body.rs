@@ -6,18 +6,18 @@ use imap_types::{
         BasicFields, Body, BodyExtension, BodyStructure, Disposition, Language, Location,
         MessageSubtype, MultiPartExtensionData, SinglePartExtensionData, SpecificFields,
     },
-    core::{IString, NString, Vec1},
+    core::{IString, NString, Quoted, Vec1},
 };
 use nom::{
     branch::alt,
     bytes::streaming::{tag, tag_no_case},
-    combinator::{map, not, opt, value},
+    combinator::{map, opt, value, verify},
     multi::{many0, many1, separated_list0, separated_list1},
     sequence::{delimited, preceded, tuple},
 };
 
 use crate::{
-    core::{nil, nstring, string},
+    core::{nil, nstring, spaces, string},
     decode::{IMAPErrorKind, IMAPParseError, IMAPResult},
     envelope::envelope,
 };
@@ -102,7 +102,7 @@ fn body_type_1part_limited(
 ///
 /// MESSAGE subtype MUST NOT be "RFC822"
 pub(crate) fn body_type_basic(input: &[u8]) -> IMAPResult<&[u8], (BasicFields, SpecificFields)> {
-    let mut parser = tuple((media_basic, many1(sp), body_fields));
+    let mut parser = tuple((media_basic, spaces, body_fields));
 
     let (remaining, ((type_, subtype), _, basic)) = parser(input)?;
 
@@ -159,7 +159,7 @@ fn body_type_msg_limited(
 
     let mut parser = tuple((
         media_message,
-        many1(sp),
+        spaces,
         body_fields,
         sp,
         envelope,
@@ -190,7 +190,7 @@ fn body_type_msg_limited(
 ///                   body-fields SP
 ///                   body-fld-lines`
 pub(crate) fn body_type_text(input: &[u8]) -> IMAPResult<&[u8], (BasicFields, SpecificFields)> {
-    let mut parser = tuple((media_text, many1(sp), body_fields, sp, body_fld_lines));
+    let mut parser = tuple((media_text, spaces, body_fields, sp, body_fld_lines));
 
     let (remaining, (subtype, _, basic, _, number_of_lines)) = parser(input)?;
 
@@ -347,14 +347,20 @@ pub(crate) fn body_fld_lines(input: &[u8]) -> IMAPResult<&[u8], u64> {
 ///
 /// Note: MUST NOT be returned on non-extensible "BODY" fetch.
 ///
-/// Exchange sends `"inline"` for `("inline" NIL)`. Only the extension data of a
-/// single part accepts that: in a multipart, Exchange was seen sending a
-/// description at this position.
+/// Exchange sends `"inline"` for `("inline" NIL)`. No other bare string is taken
+/// for a disposition: Exchange was seen sending a description at this position of
+/// a multipart.
 pub(crate) fn body_ext_1part(input: &[u8]) -> IMAPResult<&[u8], SinglePartExtensionData> {
     let body_fld_dsp = |input| {
         alt((
             body_fld_dsp,
-            map(string, |disposition| Some((disposition, vec![]))),
+            map(
+                delimited(tag(b"\""), tag_no_case(b"inline"), tag(b"\"")),
+                |inline| {
+                    let inline = core::str::from_utf8(inline).unwrap();
+                    Some((IString::Quoted(Quoted::unvalidated(inline)), vec![]))
+                },
+            ),
         ))(input)
     };
 
@@ -512,23 +518,30 @@ fn body_type_mpart_limited(
     ))
 }
 
+fn no_extensions(data: &MultiPartExtensionData) -> bool {
+    data.tail
+        .as_ref()
+        .and_then(|disposition| disposition.tail.as_ref())
+        .and_then(|language| language.tail.as_ref())
+        .is_none_or(|location| location.extensions.is_empty())
+}
+
 /// A multipart without parts, `[nil SP] media-subtype [SP body-ext-mpart]`.
 ///
 /// Gmail, Yandex and QQ Mail leave the parts out, as in
 /// `("ALTERNATIVE" ("BOUNDARY" "x") NIL NIL)`. Dovecot sends NIL in their place.
 ///
-/// Extension data may end in arbitrary strings and numbers, so a single part
-/// that lacks its type or subtype would also match. Its body-fields tell it
-/// apart, and it stays refused.
+/// Such a part is read only up to its location. Further extensions are arbitrary
+/// strings and numbers, so with them a single part that lacks its type or subtype
+/// would also match.
 fn body_type_mpart_childless(input: &[u8]) -> IMAPResult<&[u8], BodyStructure> {
     map(
         tuple((
             opt(tuple((nil, sp))),
             media_subtype,
-            not(preceded(sp, body_fields)),
-            opt(preceded(sp, body_ext_mpart)),
+            opt(preceded(sp, verify(body_ext_mpart, no_extensions))),
         )),
-        |(_, subtype, _, extension_data)| BodyStructure::Multi {
+        |(_, subtype, extension_data)| BodyStructure::Multi {
             bodies: vec![],
             subtype,
             extension_data,
@@ -646,7 +659,7 @@ mod tests {
     use std::{dbg, println};
 
     use imap_types::{
-        core::{Literal, Quoted},
+        core::Literal,
         fetch::MessageDataItem,
         response::{Data, Response},
     };
@@ -921,6 +934,7 @@ mod tests {
         // A single part that lacks its subtype or type is not a multipart.
         for input in [
             r#"("APPLICATION" NIL NIL NIL "base64" 356)"#,
+            r#"("APPLICATION" NIL NIL NIL NIL "base64" 356)"#,
             r#"("TEXT" ("CHARSET" "x") NIL NIL "base64" 356 5)"#,
             r#"(NIL "PLAIN" NIL NIL NIL "7BIT" 5 1)"#,
             r#"("ALTERNATIVE" "BOUNDARY")"#,
@@ -979,6 +993,17 @@ mod tests {
                 r#"("application" "msword" NIL NIL NIL "base64" 50446 NIL (NIL NIL) NIL NIL)"#
             ),
             None
+        );
+        assert_eq!(
+            disposition(r#"("text" "plain" NIL NIL NIL "7BIT" 850 31 NIL ("description" NIL))"#),
+            Some((IString::try_from("description").unwrap(), vec![]))
+        );
+        // Another bare string may be something else, such as a description.
+        assert!(
+            body(8)(
+                br#"("text" "plain" NIL NIL NIL "7BIT" 850 31 NIL "part description" NIL NIL)"#
+            )
+            .is_err()
         );
         // Exchange puts a description here in a multipart.
         assert!(

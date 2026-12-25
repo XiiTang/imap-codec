@@ -146,7 +146,7 @@ absent, so that Boundless does not report a value nobody sent.
 | `("ALTERNATIVE" ("BOUNDARY" "x") NIL NIL)`, `("ALTERNATIVE")` | Gmail, Yandex, QQ Mail | `Multi` with no `bodies` |
 | `(NIL "alternative" ...)` | Dovecot | `Multi` with no `bodies` |
 | `()` as the body of a message part | Domino | `body_structure: None` |
-| two spaces after the subtype of a single part | Domino, in the same reply | as one space |
+| two spaces after the subtype of a single part | Domino, in the FETCH response quoted in the opening post of MailKit issue 944: `"plain"  ("charset"`, `"delivery-status"  NIL`, `"rfc822"  NIL` | as one space |
 | `(NIL NIL NIL NIL NIL "7BIT" 563 ...)` | Microsoft 365 | `SpecificFields::Untyped` |
 | `"inline"` for `("inline" NIL)` in a single part | Exchange | a disposition without parameters |
 | `(NIL NIL)` as the disposition | Exchange | no disposition |
@@ -156,8 +156,10 @@ absent, so that Boundless does not report a value nobody sent.
 - `bodies` is a `Vec`, a message's `body_structure` is an `Option` and a
   parameter value is an `NString`. The encoder writes `NIL`, `()`, `NIL NIL`
   and `NIL` for the absent parts, and the decoder reads those back.
-- A multipart without parts is told from a single part that lacks its type or
-  subtype by the body fields after it. The latter stays refused.
+- A multipart without parts is read only up to its location. Further extensions
+  are arbitrary strings and numbers, which would also match a single part that
+  lacks its type or subtype. Such a part stays refused.
+- `"inline"`, in any case, is the only bare string taken for a disposition.
 - The nesting limit is unchanged.
 - Upstream's `quirk_body_fld_param_value_nil` turned a NIL value into an empty
   string. It is removed, because the value is now kept as NIL.

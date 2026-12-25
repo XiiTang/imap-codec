@@ -31,6 +31,11 @@ use crate::decode::{IMAPErrorKind, IMAPParseError, IMAPResult};
 #[cfg(feature = "ext_utf8")]
 use crate::extensions::utf8::quoted_utf8;
 
+/// One or more SP, where a server sends several for one.
+pub(crate) fn spaces(input: &[u8]) -> IMAPResult<&[u8], &[u8]> {
+    take_while1(|b| b == b' ')(input)
+}
+
 // ----- number -----
 
 /// `number = 1*DIGIT`
