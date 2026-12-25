@@ -1036,7 +1036,7 @@ fn test_transcript_from_rfc() {
                                     basic: BasicFields {
                                         parameter_list: vec![(
                                             IString::from(Quoted::try_from("CHARSET").unwrap()),
-                                            IString::from(Quoted::try_from("US-ASCII").unwrap()),
+                                            NString::from(Quoted::try_from("US-ASCII").unwrap()),
                                         )],
                                         id: NString(None),
                                         description: NString(None),
