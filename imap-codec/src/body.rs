@@ -22,10 +22,13 @@ use crate::{
     envelope::envelope,
 };
 
+const EXTENSION_DEPTH: usize = 8;
+pub(crate) const BODY_DEPTH: usize = 12;
+
 /// `body = "(" (body-type-1part / body-type-mpart) ")"`
 ///
 /// Note: This parser is recursively defined. Thus, in order to not overflow the stack,
-/// it is needed to limit how may recursions are allowed. (8 should suffice).
+/// it is needed to limit how may recursions are allowed.
 pub(crate) fn body(
     remaining_recursions: usize,
 ) -> impl Fn(&[u8]) -> IMAPResult<&[u8], BodyStructure> {
@@ -36,7 +39,7 @@ fn body_limited(input: &[u8], remaining_recursions: usize) -> IMAPResult<&[u8], 
     if remaining_recursions == 0 {
         return Err(nom::Err::Failure(IMAPParseError {
             input,
-            kind: IMAPErrorKind::RecursionLimitExceeded,
+            kind: IMAPErrorKind::ResponseDepth(BODY_DEPTH),
         }));
     }
 
@@ -68,7 +71,7 @@ fn body_type_1part_limited(
     if remaining_recursions == 0 {
         return Err(nom::Err::Failure(IMAPParseError {
             input,
-            kind: IMAPErrorKind::RecursionLimitExceeded,
+            kind: IMAPErrorKind::ResponseDepth(BODY_DEPTH),
         }));
     }
 
@@ -134,7 +137,7 @@ fn body_type_untyped(input: &[u8]) -> IMAPResult<&[u8], (BasicFields, SpecificFi
 ///                 body-fld-lines`
 ///
 /// Note: This parser is recursively defined. Thus, in order to not overflow the stack,
-/// it is needed to limit how may recursions are allowed. (8 should suffice).
+/// it is needed to limit how may recursions are allowed.
 fn body_type_msg_limited(
     input: &[u8],
     remaining_recursions: usize,
@@ -142,7 +145,7 @@ fn body_type_msg_limited(
     if remaining_recursions == 0 {
         return Err(nom::Err::Failure(IMAPParseError {
             input,
-            kind: IMAPErrorKind::RecursionLimitExceeded,
+            kind: IMAPErrorKind::ResponseDepth(BODY_DEPTH),
         }));
     }
 
@@ -376,7 +379,7 @@ pub(crate) fn body_ext_1part(input: &[u8]) -> IMAPResult<&[u8], SinglePartExtens
                             opt(map(
                                 tuple((
                                     preceded(sp, body_fld_loc),
-                                    many0(preceded(sp, body_extension(8))),
+                                    many0(preceded(sp, body_extension(EXTENSION_DEPTH))),
                                 )),
                                 |(location, extensions)| Location {
                                     location,
@@ -451,7 +454,7 @@ pub(crate) fn body_fld_loc(input: &[u8]) -> IMAPResult<&[u8], NString> {
 /// ```
 ///
 /// Note: This parser is recursively defined. Thus, in order to not overflow the stack,
-/// it is needed to limit how may recursions are allowed. (8 should suffice).
+/// it is needed to limit how may recursions are allowed.
 pub(crate) fn body_extension(
     remaining_recursions: usize,
 ) -> impl Fn(&[u8]) -> IMAPResult<&[u8], BodyExtension> {
@@ -465,7 +468,7 @@ fn body_extension_limited(
     if remaining_recursion == 0 {
         return Err(nom::Err::Failure(IMAPParseError {
             input,
-            kind: IMAPErrorKind::RecursionLimitExceeded,
+            kind: IMAPErrorKind::ResponseDepth(EXTENSION_DEPTH),
         }));
     }
 
@@ -495,7 +498,7 @@ fn body_type_mpart_limited(
     if remaining_recursion == 0 {
         return Err(nom::Err::Failure(IMAPParseError {
             input,
-            kind: IMAPErrorKind::RecursionLimitExceeded,
+            kind: IMAPErrorKind::ResponseDepth(BODY_DEPTH),
         }));
     }
 
@@ -572,7 +575,7 @@ pub(crate) fn body_ext_mpart(input: &[u8]) -> IMAPResult<&[u8], MultiPartExtensi
                             opt(map(
                                 tuple((
                                     preceded(sp, body_fld_loc),
-                                    many0(preceded(sp, body_extension(8))),
+                                    many0(preceded(sp, body_extension(EXTENSION_DEPTH))),
                                 )),
                                 |(location, extensions)| Location {
                                     location,
@@ -729,11 +732,11 @@ mod tests {
         };
 
         // Encapsulated messages must count against the same limit as multiparts.
-        assert!(body(8)(nested(6).as_bytes()).is_ok());
+        assert!(body(BODY_DEPTH)(nested(BODY_DEPTH - 2).as_bytes()).is_ok());
         assert!(matches!(
-            body(8)(nested(7).as_bytes()),
+            body(BODY_DEPTH)(nested(BODY_DEPTH - 1).as_bytes()),
             Err(nom::Err::Failure(IMAPParseError {
-                kind: IMAPErrorKind::RecursionLimitExceeded,
+                kind: IMAPErrorKind::ResponseDepth(BODY_DEPTH),
                 ..
             }))
         ));

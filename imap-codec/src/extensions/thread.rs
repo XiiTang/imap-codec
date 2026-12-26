@@ -79,13 +79,15 @@ pub(crate) fn thread_alg(input: &[u8]) -> IMAPResult<&[u8], ThreadingAlgorithm> 
     map(atom, ThreadingAlgorithm::from)(input)
 }
 
+pub(crate) const THREAD_DEPTH: usize = 32;
+
 /// ```abnf
 /// thread-data = "THREAD" [SP 1*thread-list]
 /// ```
 pub(crate) fn thread_data(input: &[u8]) -> IMAPResult<&[u8], Data> {
     let mut parser = preceded(
         tag_no_case("THREAD"),
-        opt(preceded(sp, many1(thread_list(8)))),
+        opt(preceded(sp, many1(thread_list(THREAD_DEPTH)))),
     );
 
     let (remaining, thread_list) = parser(input)?;
@@ -123,7 +125,7 @@ pub(crate) fn thread_list_limited(
     if remaining_recursion == 0 {
         return Err(nom::Err::Failure(IMAPParseError {
             input,
-            kind: IMAPErrorKind::RecursionLimitExceeded,
+            kind: IMAPErrorKind::ResponseDepth(THREAD_DEPTH),
         }));
     }
 

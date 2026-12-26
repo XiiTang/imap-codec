@@ -57,6 +57,7 @@ pub(crate) enum IMAPErrorKind<'a> {
     BadDateTime,
     LiteralContainsNull,
     RecursionLimitExceeded,
+    ResponseDepth(usize),
     Nom(#[allow(dead_code)] ErrorKind),
 }
 
@@ -118,6 +119,11 @@ impl<I> FromExternalError<I, Utf8Error> for IMAPParseError<'_, I> {
 pub trait Decoder {
     type Message<'a>: Sized;
     type Error<'a>;
+
+    /// Configured parser budget exhausted while decoding this message.
+    fn depth_limit(_error: &Self::Error<'_>) -> Option<usize> {
+        None
+    }
 
     fn decode<'a>(&self, input: &'a [u8])
     -> Result<(&'a [u8], Self::Message<'a>), Self::Error<'a>>;
@@ -267,6 +273,9 @@ pub enum ResponseDecodeError {
         length: u32,
     },
 
+    /// A response parser exhausted its recursion budget.
+    DepthLimit { maximum: usize },
+
     /// Decoding failed.
     Failed,
 }
@@ -347,6 +356,13 @@ impl Decoder for ResponseCodec {
     type Message<'a> = Response<'a>;
     type Error<'a> = ResponseDecodeError;
 
+    fn depth_limit(error: &ResponseDecodeError) -> Option<usize> {
+        match error {
+            ResponseDecodeError::DepthLimit { maximum } => Some(*maximum),
+            _ => None,
+        }
+    }
+
     fn decode<'a>(
         &self,
         input: &'a [u8],
@@ -359,6 +375,10 @@ impl Decoder for ResponseCodec {
                     kind: IMAPErrorKind::Literal { length, .. },
                     ..
                 } => Err(ResponseDecodeError::LiteralFound { length }),
+                IMAPParseError {
+                    kind: IMAPErrorKind::ResponseDepth(maximum),
+                    ..
+                } => Err(ResponseDecodeError::DepthLimit { maximum }),
                 _ => Err(ResponseDecodeError::Failed),
             },
         }
@@ -668,6 +688,29 @@ mod tests {
             {
                 let got = IdleDoneCodec::default().decode_static(test);
                 assert_eq!(expected, got);
+            }
+        }
+    }
+
+    #[test]
+    fn response_depth_survives_static_conversion() {
+        use alloc::format;
+        let codec = ResponseCodec::default();
+        for (limit, thread) in [(12, false), (32, true)] {
+            for extra in [0, 1] {
+                let n = limit + extra;
+                let line = if thread {
+                    format!("* THREAD {}(1){}\r\n", "(2 ".repeat(n-1), "(3))".repeat(n-1))
+                } else {
+                    format!("* 1 FETCH (BODYSTRUCTURE {}(\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 1 1){})\r\n",
+                        "(".repeat(n-2), " \"MIXED\")".repeat(n-2))
+                };
+                let result = codec.decode_static(line.as_bytes());
+                if extra == 0 {
+                    assert!(result.is_ok(), "{result:?}");
+                } else {
+                    assert_eq!(result.unwrap_err(), ResponseDecodeError::DepthLimit { maximum: limit });
+                }
             }
         }
     }

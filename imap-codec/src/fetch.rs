@@ -230,11 +230,11 @@ pub(crate) fn msg_att_static(input: &[u8]) -> IMAPResult<&[u8], MessageDataItem>
             MessageDataItem::Rfc822,
         ),
         map(
-            preceded(tag_no_case(b"BODYSTRUCTURE "), body(8)),
+            preceded(tag_no_case(b"BODYSTRUCTURE "), body(crate::body::BODY_DEPTH)),
             MessageDataItem::BodyStructure,
         ),
         map(
-            preceded(tag_no_case(b"BODY "), body(8)),
+            preceded(tag_no_case(b"BODY "), body(crate::body::BODY_DEPTH)),
             MessageDataItem::Body,
         ),
         map(

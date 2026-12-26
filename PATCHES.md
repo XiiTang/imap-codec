@@ -278,3 +278,15 @@ header_bytes checks escaping, NUL, CR and invalid escapes. No fallback for
 status, commands or identifiers in command syntax. Only these header bytes
 cease to retire a connection. Timeout, cancellation, retry and close stay
 unchanged.
+
+## Response recursion guards (Boundless #3173, #3467)
+
+Forwarded multipart messages and branching discussions exceed upstream's
+eight steps. Budget twelve steps for BODY and BODYSTRUCTURE (ten containers
+and a leaf), and 32 lists for THREAD. Keep body extension and rev2 component
+guards at eight and sixteen. Expose the exhausted maximum through Decoder
+for imap-next and Boundless IMAP Wire's local body_parse_depth failure.
+The connection still ends at the guard. No partial tree, retry, cancellation,
+timeout or close change. Syntax failures remain distinct. See
+response_depth_survives_static_conversion and test_body_rec_message for
+parsing, conversion and drop at and beyond the boundaries.

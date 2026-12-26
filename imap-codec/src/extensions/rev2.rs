@@ -60,11 +60,13 @@ fn label(input: &[u8]) -> IMAPResult<&[u8], Atom> {
                 .all(|&c| first(c) || c.is_ascii_digit() || c == b':')
     })(input)
 }
+pub(crate) const COMPONENT_DEPTH: usize = 16;
+
 fn component(input: &[u8], depth: usize) -> IMAPResult<&[u8], ExtensionComponent> {
     if depth == 0 {
         return Err(nom::Err::Failure(IMAPParseError {
             input,
-            kind: IMAPErrorKind::RecursionLimitExceeded,
+            kind: IMAPErrorKind::ResponseDepth(COMPONENT_DEPTH),
         }));
     }
     alt((
@@ -84,7 +86,7 @@ fn extension_value(input: &[u8]) -> IMAPResult<&[u8], ExtensionValue> {
         map(
             delimited(
                 tag(b"("),
-                separated_list0(sp, |i| component(i, 16)),
+                separated_list0(sp, |i| component(i, COMPONENT_DEPTH)),
                 tag(b")"),
             ),
             ExtensionValue::List,
