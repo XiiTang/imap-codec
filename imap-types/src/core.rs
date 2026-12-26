@@ -570,6 +570,12 @@ impl Debug for Literal<'_> {
 }
 
 impl<'a> Literal<'a> {
+    /// Already framed message content from a FETCH response. A stored
+    /// message may include NUL. Never use this to construct a command.
+    pub fn received_message(data: &'a [u8], mode: LiteralMode) -> Self {
+        Self { data: Cow::Borrowed(data), mode }
+    }
+
     pub fn validate(value: impl AsRef<[u8]>) -> Result<(), ValidationError> {
         let value = value.as_ref();
 

@@ -256,3 +256,13 @@ fields rather than inventing an empty encoding or zero. See
 missing_fields_are_not_empty_or_zero and test_number_quirk. Other invalid
 numbers still fail. Only the two observed forms cease to abort the fetch.
 Cancellation, timeout, close and retry policies are unchanged.
+
+## Opaque message literals (Boundless #3218)
+
+A mailbox export must carry a stored NUL without losing the remaining
+messages. Reuse literal framing for BODY sections, RFC822 variants and
+ordinary BINARY literals, accepting every octet only in those data slots.
+test_literal checks length, truncation and strict ordinary literals.
+Boundless IMAP fetch and download consume these as bytes. No relaxation
+for command construction, metadata or literal8. Only content NUL ceases
+to abort the response. Cancellation, timeout, retry and close are unchanged.

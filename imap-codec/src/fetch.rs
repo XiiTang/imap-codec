@@ -18,7 +18,7 @@ use nom::{
 use crate::extensions::condstore_qresync::mod_sequence_value;
 use crate::{
     body::body,
-    core::{astring, nstring, nz_number},
+    core::{astring, message_data, nz_number},
     datetime::date_time,
     decode::IMAPResult,
     envelope::envelope,
@@ -211,11 +211,11 @@ pub(crate) fn msg_att_static(input: &[u8]) -> IMAPResult<&[u8], MessageDataItem>
             MessageDataItem::InternalDate,
         ),
         map(
-            preceded(tag_no_case(b"RFC822.HEADER "), nstring),
+            preceded(tag_no_case(b"RFC822.HEADER "), message_data),
             MessageDataItem::Rfc822Header,
         ),
         map(
-            preceded(tag_no_case(b"RFC822.TEXT "), nstring),
+            preceded(tag_no_case(b"RFC822.TEXT "), message_data),
             MessageDataItem::Rfc822Text,
         ),
         map(
@@ -226,7 +226,7 @@ pub(crate) fn msg_att_static(input: &[u8]) -> IMAPResult<&[u8], MessageDataItem>
             MessageDataItem::Rfc822Size,
         ),
         map(
-            preceded(tag_no_case(b"RFC822 "), nstring),
+            preceded(tag_no_case(b"RFC822 "), message_data),
             MessageDataItem::Rfc822,
         ),
         map(
@@ -247,7 +247,7 @@ pub(crate) fn msg_att_static(input: &[u8]) -> IMAPResult<&[u8], MessageDataItem>
                     tag(b">"),
                 )),
                 sp,
-                nstring,
+                message_data,
             )),
             |(_, section, origin, _, data)| MessageDataItem::BodyExt {
                 section,
@@ -270,7 +270,7 @@ pub(crate) fn msg_att_static(input: &[u8]) -> IMAPResult<&[u8], MessageDataItem>
                 )),
                 sp,
                 alt((
-                    map(nstring, NString8::NString),
+                    map(message_data, NString8::NString),
                     map(literal8, NString8::Literal8),
                 )),
             )),

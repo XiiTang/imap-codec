@@ -170,6 +170,19 @@ pub(crate) fn is_any_text_char_except_quoted_specials(byte: u8) -> bool {
 /// ```
 /// -- <https://datatracker.ietf.org/doc/html/rfc7888#section-8>
 pub(crate) fn literal(input: &[u8]) -> IMAPResult<&[u8], Literal> {
+    literal_data(input, false)
+}
+
+/// Only FETCH message data is opaque. Keep command and metadata literals strict.
+pub(crate) fn message_data(input: &[u8]) -> IMAPResult<&[u8], NString> {
+    if input.starts_with(b"{") {
+        map(|i| literal_data(i, true), NString::from)(input)
+    } else {
+        nstring(input)
+    }
+}
+
+fn literal_data(input: &[u8], message: bool) -> IMAPResult<&[u8], Literal> {
     let (remaining, (length, mode)) = terminated(
         delimited(
             tag(b"{"),
@@ -200,6 +213,9 @@ pub(crate) fn literal(input: &[u8]) -> IMAPResult<&[u8], Literal> {
 
     let (remaining, data) = take(length)(remaining)?;
 
+    if message {
+        return Ok((remaining, Literal::received_message(data, mode)));
+    }
     match Literal::try_from(data) {
         Ok(mut literal) => {
             literal.set_mode(mode);
@@ -430,6 +446,10 @@ mod tests {
         assert!(literal(b"{3}\r\n123").is_ok());
         assert!(literal(b"{3}\r\n1\x003").is_err());
 
+        let (rest, data) = message_data(b"{3}\r\na\0b)").unwrap();
+        assert_eq!(rest, b")");
+        assert_eq!(data.0.unwrap().as_ref(), b"a\0b");
+        assert!(message_data(b"{3}\r\na\0").is_err());
         let (rem, val) = literal(b"{3}\r\n123xxx").unwrap();
         assert_eq!(rem, b"xxx");
         assert_eq!(val, Literal::try_from(b"123".as_slice()).unwrap());
