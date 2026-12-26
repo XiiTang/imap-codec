@@ -1737,7 +1737,7 @@ impl EncodeIntoContext for QuotedChar {
         match self.inner() {
             '\\' => ctx.write_all(b"\\\\"),
             '"' => ctx.write_all(b"\\\""),
-            other => ctx.write_all(&[other as u8]),
+            other => ctx.write_all(other.encode_utf8(&mut [0; 4]).as_bytes()),
         }
     }
 }

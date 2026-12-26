@@ -1349,7 +1349,7 @@ impl AsRef<str> for Text<'_> {
     }
 }
 
-/// A quoted char.
+/// A quoted char, including a UTF-8 hierarchy delimiter (RFC 9051).
 ///
 /// # ABNF definition
 ///
@@ -1369,10 +1369,10 @@ pub struct QuotedChar(char);
 
 impl QuotedChar {
     pub fn validate(input: char) -> Result<(), ValidationError> {
-        if input.is_ascii()
-            && (is_any_text_char_except_quoted_specials(input as u8)
-                || input == '\\'
-                || input == '"')
+        if !input.is_ascii()
+            || is_any_text_char_except_quoted_specials(input as u8)
+            || input == '\\'
+            || input == '"'
         {
             Ok(())
         } else {

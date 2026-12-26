@@ -116,6 +116,19 @@ pub(crate) fn quoted(input: &[u8]) -> IMAPResult<&[u8], Quoted> {
 
 /// `QUOTED-CHAR = <any TEXT-CHAR except quoted-specials> / "\" quoted-specials`
 pub(crate) fn quoted_char(input: &[u8]) -> IMAPResult<&[u8], QuotedChar> {
+    // Only hierarchy delimiters use this parser. Consume one scalar,
+    // leaving the enclosing parser to require the closing quote.
+    let width = match input.first() {
+        Some(0xc2..=0xdf) => 2usize,
+        Some(0xe0..=0xef) => 3,
+        Some(0xf0..=0xf4) => 4,
+        _ => 0,
+    };
+    if width != 0 {
+        return map_res(take(width), |bytes| {
+            from_utf8(bytes).map(|s| QuotedChar::unvalidated(s.chars().next().unwrap()))
+        })(input);
+    }
     map(
         alt((
             map(
@@ -380,6 +393,13 @@ mod tests {
 
     #[test]
     fn test_quoted_char() {
+        for ch in ['·', '中', '📁'] {
+            let mut buf = [0; 4];
+            let (rest, parsed) = quoted_char(ch.encode_utf8(&mut buf).as_bytes()).unwrap();
+            assert!(rest.is_empty());
+            assert_eq!(parsed.inner(), ch);
+        }
+        assert!(quoted_char(b"\xed\xa0\x80").is_err());
         let (rem, val) = quoted_char(b"\\\"xxx").unwrap();
         assert_eq!(rem, b"xxx");
         assert_eq!(val, QuotedChar::try_from('"').unwrap());

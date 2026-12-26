@@ -235,3 +235,14 @@ keeps the raw GETQUOTA reply and completion instead of closing on a parse error.
 Malformed entries still fail. No timeout, cancellation, retry or close policy
 changes. As for the receive patches below, upstream prohibits AI contributions.
 Recheck at each upgrade and retire each patch when released upstream.
+
+## UTF-8 hierarchy delimiters (Boundless #2388)
+
+Our rev2 integration needs RFC 9051 QUOTED-CHAR beyond upstream rev1.
+LIST, extended LIST, LSUB and NAMESPACE share one scalar reader. Keep
+the delimiter in QuotedChar and encode all its bytes. test_quoted_char
+covers two through four octets and invalid UTF-8. Boundless IMAP listed
+uses the scalar directly, generic commands keep the raw response.
+ASCII escapes and malformed delimiters retain the old handling. Only a
+valid delimiter ceases to cause rejection and connection retirement.
+No changes to cancellation, timeout, close or retry policy.
