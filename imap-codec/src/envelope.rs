@@ -14,7 +14,7 @@ use nom::{
 };
 
 use crate::{
-    core::{nil, nstring},
+    core::{header_value as nstring, nil},
     decode::IMAPResult,
 };
 

@@ -88,6 +88,26 @@ pub(crate) fn string(input: &[u8]) -> IMAPResult<&[u8], IString> {
     ))(input)
 }
 
+/// A quoted header may hold the same legacy octets as a literal.
+/// Keep those bytes after IMAP unescaping, without guessing a charset.
+pub(crate) fn header_value(input: &[u8]) -> IMAPResult<&[u8], NString> {
+    alt((
+        nstring,
+        nom::combinator::map_opt(
+            delimited(
+                dquote,
+                nom::bytes::streaming::escaped_transform(
+                    take_while1(|c| (is_text_char(c) || c >= 0x80) && !is_quoted_specials(c)),
+                    '\\',
+                    take_while_m_n(1, 1, is_quoted_specials),
+                ),
+                dquote,
+            ),
+            |bytes: Vec<u8>| Literal::try_from(bytes).ok().map(NString::from),
+        ),
+    ))(input)
+}
+
 /// `quoted = DQUOTE *QUOTED-CHAR DQUOTE`
 ///
 /// This function only allocates a new String, when needed, i.e. when
@@ -371,6 +391,16 @@ mod tests {
         let (rem, val) = atom(b"xxx yyy").unwrap();
         assert_eq!(val, "xxx".try_into().unwrap());
         assert_eq!(rem, b" yyy");
+    }
+
+    #[test]
+    fn header_bytes() {
+        let (rest, value) = header_value(b"\"caf\xe9\\\"\" ").unwrap();
+        assert_eq!(rest, b" ");
+        assert_eq!(value.0.unwrap().as_ref(), b"caf\xe9\"");
+        for bad in [b"\"\xff\0\"".as_slice(), b"\"\xff\r\"", b"\"\xff\\x\""] {
+            assert!(header_value(bad).is_err());
+        }
     }
 
     #[test]

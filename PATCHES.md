@@ -266,3 +266,15 @@ test_literal checks length, truncation and strict ordinary literals.
 Boundless IMAP fetch and download consume these as bytes. No relaxation
 for command construction, metadata or literal8. Only content NUL ceases
 to abort the response. Cancellation, timeout, retry and close are unchanged.
+
+## Quoted header bytes (Boundless #3468, header portion)
+
+Mail indexers fetching ENVELOPE and attachment names need the same
+header octets whether quoted or literal. After normal decoding fails,
+read quoted envelope fields, descriptions and parameter values as bytes
+using the same escape and framing rules. Store these in the existing
+literal representation for Boundless IMAP output's byte-preserving fields.
+header_bytes checks escaping, NUL, CR and invalid escapes. No fallback for
+status, commands or identifiers in command syntax. Only these header bytes
+cease to retire a connection. Timeout, cancellation, retry and close stay
+unchanged.

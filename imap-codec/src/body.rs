@@ -17,7 +17,7 @@ use nom::{
 };
 
 use crate::{
-    core::{nil, nstring, spaces, string},
+    core::{header_value, nil, nstring, spaces, string},
     decode::{IMAPErrorKind, IMAPParseError, IMAPResult},
     envelope::envelope,
 };
@@ -255,7 +255,7 @@ pub(crate) fn body_fld_param(input: &[u8]) -> IMAPResult<&[u8], Vec<(IString, NS
             // Quirk: See https://github.com/emersion/go-imap/issues/557
             separated_list0(
                 sp,
-                map(tuple((string, sp, nstring)), |(key, _, value)| (key, value)),
+                map(tuple((string, sp, header_value)), |(key, _, value)| (key, value)),
             ),
             tag(b")"),
         ),
@@ -276,7 +276,7 @@ pub(crate) fn body_fld_id(input: &[u8]) -> IMAPResult<&[u8], NString> {
 #[inline]
 /// `body-fld-desc = nstring`
 pub(crate) fn body_fld_desc(input: &[u8]) -> IMAPResult<&[u8], NString> {
-    nstring(input)
+    header_value(input)
 }
 
 #[inline]
