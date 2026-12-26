@@ -589,7 +589,7 @@ pub enum Data<'a> {
         /// Quota root.
         root: AString<'a>,
         /// List of quotas.
-        quotas: Vec1<QuotaGet<'a>>,
+        quotas: Vec<QuotaGet<'a>>,
     },
 
     QuotaRoot {

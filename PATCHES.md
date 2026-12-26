@@ -225,3 +225,13 @@ Regression coverage: the fork all-features tests and minimal-feature wide
 encoding check above; Boundless's transferred capability tests, capability
 admission, rev2/ENABLE, STARTTLS reset, incoming response encoding, download
 and URLAUTH tests under `protocols::imap`, plus SMTP BURL tests.
+
+## Empty quota resources (Boundless #2387)
+
+RFC 2087 section 5.1 and RFC 9208 erratum 8846 allow no limits.
+Use Vec in the response and its constructor. test_kat_inverse_response_data_quota
+checks empty and populated replies in both directions. Boundless IMAP command
+keeps the raw GETQUOTA reply and completion instead of closing on a parse error.
+Malformed entries still fail. No timeout, cancellation, retry or close policy
+changes. As for the receive patches below, upstream prohibits AI contributions.
+Recheck at each upgrade and retire each patch when released upstream.

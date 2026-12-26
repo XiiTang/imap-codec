@@ -6,7 +6,7 @@ use core::fmt::{self, Write};
 use abnf_core::streaming::sp;
 use imap_types::{
     command::CommandBody,
-    core::{AString, Vec1},
+    core::AString,
     extensions::quota::{QuotaGet, QuotaSet, Resource},
     response::Data,
 };
@@ -15,7 +15,7 @@ use nom::multi::many1;
 use nom::{
     bytes::streaming::{tag, tag_no_case},
     combinator::map,
-    multi::{many0, separated_list0, separated_list1},
+    multi::{many0, separated_list0},
     sequence::{delimited, preceded, tuple},
 };
 
@@ -101,25 +101,18 @@ pub(crate) fn resource_name(input: &[u8]) -> IMAPResult<&[u8], Resource> {
 /// ```abnf
 /// quota-response = "QUOTA" SP quota-root-name SP quota-list
 ///
-/// quota-list = "(" quota-resource *(SP quota-resource) ")"
+/// quota-list = "(" [quota-resource *(SP quota-resource)] ")"
 /// ```
 pub(crate) fn quota_response(input: &[u8]) -> IMAPResult<&[u8], Data> {
     let mut parser = tuple((
         tag_no_case("QUOTA "),
         quota_root_name,
-        delimited(tag(" ("), separated_list1(sp, quota_resource), tag(")")),
+        delimited(tag(" ("), separated_list0(sp, quota_resource), tag(")")),
     ));
 
     let (remaining, (_, root, quotas)) = parser(input)?;
 
-    Ok((
-        remaining,
-        Data::Quota {
-            root,
-            // Safety: Safe because we use `separated_list1` above.
-            quotas: Vec1::try_from(quotas).unwrap(),
-        },
-    ))
+    Ok((remaining, Data::Quota { root, quotas }))
 }
 
 /// ```abnf
@@ -428,6 +421,11 @@ mod tests {
     fn test_kat_inverse_response_data_quota() {
         kat_inverse_response(&[
             (
+                b"* QUOTA \"\" ()\r\n".as_ref(),
+                b"".as_ref(),
+                Response::Data(Data::quota("", vec![]).unwrap()),
+            ),
+            (
                 b"* QUOTA INBOX (MESSAGE 1024 2048)\r\n".as_ref(),
                 b"".as_ref(),
                 Response::Data(
@@ -510,9 +508,7 @@ mod tests {
                 b"",
                 Response::Data(Data::Quota {
                     root: "".try_into().unwrap(),
-                    quotas: vec![QuotaGet::new(Resource::Storage, 10, 512)]
-                        .try_into()
-                        .unwrap(),
+                    quotas: vec![QuotaGet::new(Resource::Storage, 10, 512)],
                 }),
             ),
             (
@@ -520,9 +516,7 @@ mod tests {
                 b"",
                 Response::Data(Data::Quota {
                     root: AString::String(IString::try_from("#user/alice").unwrap()),
-                    quotas: vec![QuotaGet::new(Resource::Message, 42, 1000)]
-                        .try_into()
-                        .unwrap(),
+                    quotas: vec![QuotaGet::new(Resource::Message, 42, 1000)],
                 }),
             ),
             (

@@ -44,7 +44,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     command::CommandBody,
-    core::{AString, Atom, Vec1, impl_try_from},
+    core::{AString, Atom, impl_try_from},
     extensions::quota::error::{QuotaError, QuotaRootError, SetQuotaError},
     mailbox::Mailbox,
     response::Data,
@@ -94,7 +94,7 @@ impl<'a> Data<'a> {
     pub fn quota<R, Q>(root: R, quotas: Q) -> Result<Self, QuotaError<R::Error, Q::Error>>
     where
         R: TryInto<AString<'a>>,
-        Q: TryInto<Vec1<QuotaGet<'a>>>,
+        Q: TryInto<Vec<QuotaGet<'a>>>,
     {
         Ok(Self::Quota {
             root: root.try_into().map_err(QuotaError::Root)?,
