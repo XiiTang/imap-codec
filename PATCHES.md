@@ -271,10 +271,14 @@ to abort the response. Cancellation, timeout, retry and close are unchanged.
 
 Mail indexers fetching ENVELOPE and attachment names need the same
 header octets whether quoted or literal. After normal decoding fails,
-read quoted envelope fields, descriptions and parameter values as bytes
+read quoted envelope fields except address routes, descriptions and
+parameter values as bytes
 using the same escape and framing rules. Store these in the existing
 literal representation for Boundless IMAP output's byte-preserving fields.
-header_bytes checks escaping, NUL, CR and invalid escapes. No fallback for
+header_bytes checks escaping, NUL, CR and invalid escapes.
+quoted_name_bytes_do_not_relax_the_route checks that addr-adl keeps the
+upstream nstring parser and its rejection of invalid quoted UTF-8. Boundless
+does not project the route. No fallback for
 status, commands or identifiers in command syntax. Only these header bytes
 cease to retire a connection. Timeout, cancellation, retry and close stay
 unchanged.

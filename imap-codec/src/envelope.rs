@@ -14,7 +14,7 @@ use nom::{
 };
 
 use crate::{
-    core::{header_value as nstring, nil},
+    core::{header_value, nil, nstring},
     decode::IMAPResult,
 };
 
@@ -104,13 +104,13 @@ pub(crate) fn envelope(input: &[u8]) -> IMAPResult<&[u8], Envelope> {
 #[inline]
 /// `env-date = nstring`
 pub(crate) fn env_date(input: &[u8]) -> IMAPResult<&[u8], NString> {
-    nstring(input)
+    header_value(input)
 }
 
 #[inline]
 /// `env-subject = nstring`
 pub(crate) fn env_subject(input: &[u8]) -> IMAPResult<&[u8], NString> {
-    nstring(input)
+    header_value(input)
 }
 
 /// `env-from = "(" 1*address ")" / nil`
@@ -164,13 +164,13 @@ pub(crate) fn env_bcc(input: &[u8]) -> IMAPResult<&[u8], Vec<Address>> {
 #[inline]
 /// `env-in-reply-to = nstring`
 pub(crate) fn env_in_reply_to(input: &[u8]) -> IMAPResult<&[u8], NString> {
-    nstring(input)
+    header_value(input)
 }
 
 #[inline]
 /// `env-message-id = nstring`
 pub(crate) fn env_message_id(input: &[u8]) -> IMAPResult<&[u8], NString> {
-    nstring(input)
+    header_value(input)
 }
 
 /// `address = "("
@@ -210,7 +210,7 @@ pub(crate) fn address(input: &[u8]) -> IMAPResult<&[u8], Address> {
 /// mailbox after removing [RFC-2822] quoting
 /// TODO(misuse): use `Phrase`?
 pub(crate) fn addr_name(input: &[u8]) -> IMAPResult<&[u8], NString> {
-    nstring(input)
+    header_value(input)
 }
 
 #[inline]
@@ -219,6 +219,7 @@ pub(crate) fn addr_name(input: &[u8]) -> IMAPResult<&[u8], NString> {
 /// Holds route from [RFC-2822] route-addr if non-NIL
 /// TODO(misuse): use `Route`?
 pub(crate) fn addr_adl(input: &[u8]) -> IMAPResult<&[u8], NString> {
+    // The typed envelope has no route field to carry recovered bytes.
     nstring(input)
 }
 
@@ -230,7 +231,7 @@ pub(crate) fn addr_adl(input: &[u8]) -> IMAPResult<&[u8], NString> {
 /// Otherwise, holds [RFC-2822] local-part after removing [RFC-2822] quoting
 /// TODO(misuse): use `GroupName` or `LocalPart`?
 pub(crate) fn addr_mailbox(input: &[u8]) -> IMAPResult<&[u8], NString> {
-    nstring(input)
+    header_value(input)
 }
 
 #[inline]
@@ -240,7 +241,7 @@ pub(crate) fn addr_mailbox(input: &[u8]) -> IMAPResult<&[u8], NString> {
 /// Otherwise, holds [RFC-2822] domain name
 /// TODO(misuse): use `DomainName`?
 pub(crate) fn addr_host(input: &[u8]) -> IMAPResult<&[u8], NString> {
-    nstring(input)
+    header_value(input)
 }
 
 #[cfg(test)]
@@ -248,6 +249,15 @@ mod tests {
     use imap_types::core::{IString, NString};
 
     use super::*;
+
+    #[test]
+    fn quoted_name_bytes_do_not_relax_the_route() {
+        let (rest, addr) = address(b"(\"caf\xe9\" \"@relay\" \"u\" \"example.org\")").unwrap();
+        assert!(rest.is_empty());
+        assert_eq!(addr.name.0.unwrap().as_ref(), b"caf\xe9");
+        assert_eq!(addr.adl.0.unwrap().as_ref(), b"@relay");
+        assert!(address(b"(\"caf\xe9\" \"@caf\xe9\" \"u\" \"example.org\")").is_err());
+    }
 
     #[test]
     fn test_parse_address() {
