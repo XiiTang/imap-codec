@@ -1040,10 +1040,10 @@ fn test_transcript_from_rfc() {
                                         )],
                                         id: NString(None),
                                         description: NString(None),
-                                        content_transfer_encoding: IString::from(
+                                        content_transfer_encoding: Some(IString::from(
                                             Quoted::try_from("7BIT").unwrap(),
-                                        ),
-                                        size: 3028,
+                                        )),
+                                        size: Some(3028),
                                     },
                                     specific: SpecificFields::Text {
                                         subtype: IString::from(Quoted::try_from("PLAIN").unwrap()),

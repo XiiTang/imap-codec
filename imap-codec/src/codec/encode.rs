@@ -1981,9 +1981,15 @@ impl EncodeIntoContext for BasicFields<'_> {
         ctx.write_all(b" ")?;
         self.description.encode_ctx(ctx)?;
         ctx.write_all(b" ")?;
-        self.content_transfer_encoding.encode_ctx(ctx)?;
+        match &self.content_transfer_encoding {
+            Some(encoding) => encoding.encode_ctx(ctx)?,
+            None => ctx.write_all(b"NIL")?,
+        }
         ctx.write_all(b" ")?;
-        write!(ctx, "{}", self.size)
+        match self.size {
+            Some(size) => write!(ctx, "{size}"),
+            None => ctx.write_all(b"-1"),
+        }
     }
 }
 

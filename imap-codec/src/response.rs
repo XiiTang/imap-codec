@@ -761,8 +761,8 @@ mod tests {
                             parameter_list: vec![],
                             id: NString(None),
                             description: NString::try_from("description").unwrap(),
-                            content_transfer_encoding: IString::try_from("cte").unwrap(),
-                            size: 123,
+                            content_transfer_encoding: Some(IString::try_from("cte").unwrap()),
+                            size: Some(123),
                         },
                         specific: SpecificFields::Basic {
                             r#type: IString::try_from("application").unwrap(),
@@ -780,8 +780,8 @@ mod tests {
                             parameter_list: vec![],
                             id: NString(None),
                             description: NString::try_from("description").unwrap(),
-                            content_transfer_encoding: IString::try_from("cte").unwrap(),
-                            size: 123,
+                            content_transfer_encoding: Some(IString::try_from("cte").unwrap()),
+                            size: Some(123),
                         },
                         specific: SpecificFields::Text {
                             subtype: IString::try_from("plain").unwrap(),
@@ -799,8 +799,8 @@ mod tests {
                             parameter_list: vec![],
                             id: NString(None),
                             description: NString::try_from("description").unwrap(),
-                            content_transfer_encoding: IString::try_from("cte").unwrap(),
-                            size: 123,
+                            content_transfer_encoding: Some(IString::try_from("cte").unwrap()),
+                            size: Some(123),
                         },
                         specific: SpecificFields::Text {
                             subtype: IString::try_from("plain").unwrap(),

@@ -301,15 +301,15 @@ pub(crate) fn body_fld_desc(input: &[u8]) -> IMAPResult<&[u8], NString> {
 /// The following erroneous content observed:
 ///
 /// * A NIL value in maddy.
-pub(crate) fn body_fld_enc(input: &[u8]) -> IMAPResult<&[u8], IString> {
+pub(crate) fn body_fld_enc(input: &[u8]) -> IMAPResult<&[u8], Option<IString>> {
     #[cfg(not(feature = "quirk_body_fld_enc_nil_to_empty"))]
-    return string(input);
+    return map(nstring, |enc| enc.0)(input);
 
     #[cfg(feature = "quirk_body_fld_enc_nil_to_empty")]
-    map(nstring, |enc| match enc.0 {
+    map(nstring, |enc| Some(match enc.0 {
         Some(enc) => enc,
         None => IString::try_from("").unwrap(),
-    })(input)
+    }))(input)
 }
 
 #[inline]
@@ -321,14 +321,14 @@ pub(crate) fn body_fld_enc(input: &[u8]) -> IMAPResult<&[u8], IString> {
 ///
 /// * A negative number, specifically `-1`, in Dovecot.
 #[allow(clippy::needless_return)]
-pub(crate) fn body_fld_octets(input: &[u8]) -> IMAPResult<&[u8], u64> {
-    #[cfg(not(feature = "quirk_rectify_numbers"))]
-    return crate::extensions::rev2::number63(input);
-    #[cfg(feature = "quirk_rectify_numbers")]
-    return alt((
-        crate::extensions::rev2::number63,
-        map(tuple((tag("-"), crate::extensions::rev2::number63)), |_| 0),
-    ))(input);
+pub(crate) fn body_fld_octets(input: &[u8]) -> IMAPResult<&[u8], Option<u64>> {
+    alt((
+        map(crate::extensions::rev2::number63, Some),
+        #[cfg(not(feature = "quirk_rectify_numbers"))]
+        value(None, tag("-1")),
+        #[cfg(feature = "quirk_rectify_numbers")]
+        value(Some(0), tuple((tag("-"), crate::extensions::rev2::number63))),
+    ))(input)
 }
 
 /// RFC 9051 uses 63-bit body line counts.
@@ -790,11 +790,11 @@ mod tests {
                                                         parameter_list: vec![],
                                                         id: NString(None),
                                                         description: NString(None),
-                                                        content_transfer_encoding: IString::from(
+                                                        content_transfer_encoding: Some(IString::from(
                                                             Literal::try_from(b"".as_ref())
                                                                 .unwrap(),
-                                                        ),
-                                                        size: 0,
+                                                        )),
+                                                        size: Some(0),
                                                     },
                                                     specific: SpecificFields::Basic {
                                                         r#type: IString::from(
@@ -870,21 +870,35 @@ mod tests {
 
     #[test]
     fn test_number_quirk() {
-        assert_eq!(body_fld_octets(b"0)").unwrap().1, 0);
-        assert_eq!(body_fld_octets(b"1)").unwrap().1, 1);
+        assert_eq!(body_fld_octets(b"0)").unwrap().1, Some(0));
+        assert_eq!(body_fld_octets(b"1)").unwrap().1, Some(1));
 
         #[cfg(not(feature = "quirk_rectify_numbers"))]
         {
             assert!(dbg!(body_fld_octets(b"-0)")).is_err());
-            assert!(body_fld_octets(b"-1)").is_err());
+            assert_eq!(body_fld_octets(b"-1)").unwrap().1, None);
             assert!(body_fld_octets(b"-999999)").is_err());
         }
 
         #[cfg(feature = "quirk_rectify_numbers")]
         {
-            assert_eq!(body_fld_octets(b"-0)").unwrap().1, 0);
-            assert_eq!(body_fld_octets(b"-1)").unwrap().1, 0);
-            assert_eq!(body_fld_octets(b"-999999)").unwrap().1, 0);
+            assert_eq!(body_fld_octets(b"-0)").unwrap().1, Some(0));
+            assert_eq!(body_fld_octets(b"-1)").unwrap().1, Some(0));
+            assert_eq!(body_fld_octets(b"-999999)").unwrap().1, Some(0));
+        }
+    }
+
+    #[cfg(not(any(feature = "quirk_rectify_numbers", feature = "quirk_body_fld_enc_nil_to_empty")))]
+    #[test]
+    fn missing_fields_are_not_empty_or_zero() {
+        for (input, missing) in [
+            (b"NIL NIL NIL NIL -1)".as_slice(), true),
+            (b"NIL NIL NIL \"\" 0)", false),
+        ] {
+            let (rest, fields) = body_fields(input).unwrap();
+            assert_eq!(rest, b")");
+            assert_eq!(fields.content_transfer_encoding.is_none(), missing);
+            assert_eq!(fields.size.is_none(), missing);
         }
     }
 
@@ -953,7 +967,7 @@ mod tests {
             panic!()
         };
         assert_eq!(body.specific, SpecificFields::Untyped);
-        assert_eq!(body.basic.size, 563);
+        assert_eq!(body.basic.size, Some(563));
     }
 
     #[test]

@@ -41,13 +41,15 @@ pub struct BasicFields<'a> {
     pub description: NString<'a>,
 
     /// Content transfer encoding ([MIME-IMB].)
-    pub content_transfer_encoding: IString<'a>,
+    /// Absent for NIL.
+    pub content_transfer_encoding: Option<IString<'a>>,
 
     /// Size of the body in octets.
     ///
     /// Note that this size is the size in its transfer encoding
     /// and not the resulting size after any decoding.
-    pub size: u64,
+    /// Absent for the unknown size sentinel -1.
+    pub size: Option<u64>,
 }
 
 /// Encapsulated message subtypes in RFC 9051 section 9.

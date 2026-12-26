@@ -512,8 +512,8 @@ mod tests {
                             parameter_list: vec![],
                             id: NString(None),
                             description: NString(None),
-                            content_transfer_encoding: IString::try_from("base64").unwrap(),
-                            size: 42,
+                            content_transfer_encoding: Some(IString::try_from("base64").unwrap()),
+                            size: Some(42),
                         },
                         specific: SpecificFields::Text {
                             subtype: IString::try_from("foo").unwrap(),
@@ -547,8 +547,8 @@ mod tests {
                             parameter_list: vec![],
                             id: NString(None),
                             description: NString(None),
-                            content_transfer_encoding: IString::try_from("base64").unwrap(),
-                            size: 213,
+                            content_transfer_encoding: Some(IString::try_from("base64").unwrap()),
+                            size: Some(213),
                         },
                         specific: SpecificFields::Text {
                             subtype: IString::try_from("").unwrap(),

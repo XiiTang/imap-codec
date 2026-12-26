@@ -246,3 +246,13 @@ uses the scalar directly, generic commands keep the raw response.
 ASCII escapes and malformed delimiters retain the old handling. Only a
 valid delimiter ceases to cause rejection and connection retirement.
 No changes to cancellation, timeout, close or retry policy.
+
+## Missing body fields (Boundless #3234)
+
+When lossy quirks are disabled, preserve Dovecot -1 and maddy NIL as
+absent octet count and encoding in BODY and BODYSTRUCTURE. Round-trip
+their markers. Boundless output::body_structure omits those optional
+fields rather than inventing an empty encoding or zero. See
+missing_fields_are_not_empty_or_zero and test_number_quirk. Other invalid
+numbers still fail. Only the two observed forms cease to abort the fetch.
+Cancellation, timeout, close and retry policies are unchanged.

@@ -79,8 +79,8 @@
 //!                         description: NString(Some(
 //!                             IString::try_from("Important message.").unwrap(),
 //!                         )),
-//!                         content_transfer_encoding: IString::try_from("base64").unwrap(),
-//!                         size: 512,
+//!                         content_transfer_encoding: Some(IString::try_from("base64").unwrap()),
+//!                         size: Some(512),
 //!                     },
 //!                     specific: SpecificFields::Basic {
 //!                         r#type: IString::try_from("text").unwrap(),
