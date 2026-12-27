@@ -929,6 +929,18 @@ mod tests {
     }
 
     #[test]
+    fn generated_multipart_location_boundary() {
+        // The two shapes in only_childless_multiparts_stop_at_location.
+        for wire in [
+            r#"(NIL "" NIL NIL NIL NIL)"#,
+            r#"((NIL "") "" NIL NIL NIL NIL 7)"#,
+        ] {
+            known_answer_test_encode((structure(wire), wire.as_bytes()));
+        }
+        assert!(body(8)(br#"(NIL "" NIL NIL NIL NIL 7)"#).is_err());
+    }
+
+    #[test]
     fn a_multipart_without_parts_is_read_in_each_spelling() {
         for (input, expected) in [
             (r#"("ALTERNATIVE" ("BOUNDARY" "x") NIL NIL)"#, "ALTERNATIVE"),

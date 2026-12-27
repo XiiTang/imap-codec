@@ -318,3 +318,17 @@ received_text_bytes checks replacement, genuine Unicode, framing and
 strict construction. No change to timeout, cancellation, close or retry.
 Upstream excludes AI contributions. Recheck at each upgrade and retire
 when a release preserves the original text.
+
+## Full multipart generator (Boundless #3694)
+
+Our childless multipart patch b8293c6 removed the upstream generator's
+one-child minimum. A generated childless multipart with extensions after
+location then broke response_to_bytes_and_back. Stop only that shape at
+location, retaining the decoder's distinction from incomplete single parts.
+No production decoder or Boundless driver behavior changes. Retire with
+the childless multipart patch or an equivalent upstream generator.
+
+Run only_childless_multiparts_stop_at_location with imap-types feature
+arbitrary and without arbitrary_simplified. The latter generates only
+leaves. generated_multipart_location_boundary checks both wire forms
+and the rejected form in imap-codec.

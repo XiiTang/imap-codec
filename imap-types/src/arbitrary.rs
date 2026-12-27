@@ -412,20 +412,32 @@ fn arbitrary_body_structure_limited<'a>(
             },
             extension_data: Option::<SinglePartExtensionData>::arbitrary(u)?,
         },
-        2 => BodyStructure::Multi {
-            bodies: {
-                let len = u.arbitrary_len::<BodyStructure>()?;
-                let mut bodies = Vec::with_capacity(len);
+        2 => {
+            let len = u.arbitrary_len::<BodyStructure>()?;
+            let mut bodies = Vec::with_capacity(len);
+            for _ in 0..len {
+                bodies.push(arbitrary_body_structure_limited(u, depth - 1)?);
+            }
 
-                for _ in 0..len {
-                    bodies.push(arbitrary_body_structure_limited(u, depth - 1)?);
-                }
-
-                bodies
-            },
-            subtype: IString::arbitrary(u)?,
-            extension_data: Option::<MultiPartExtensionData>::arbitrary(u)?,
-        },
+            let subtype = IString::arbitrary(u)?;
+            let mut extension_data = Option::<MultiPartExtensionData>::arbitrary(u)?;
+            // Without children, the decoder stops at location to distinguish
+            // this form from a single part missing its media type.
+            if let Some(location) = extension_data
+                .as_mut()
+                .filter(|_| bodies.is_empty())
+                .and_then(|data| data.tail.as_mut())
+                .and_then(|disposition| disposition.tail.as_mut())
+                .and_then(|language| language.tail.as_mut())
+            {
+                location.extensions.clear();
+            }
+            BodyStructure::Multi {
+                bodies,
+                subtype,
+                extension_data,
+            }
+        }
         _ => unreachable!(),
     })
 }
@@ -595,6 +607,48 @@ mod tests {
                 }
             }
         };
+    }
+
+    #[cfg(not(feature = "arbitrary_simplified"))]
+    #[test]
+    fn only_childless_multiparts_stop_at_location() {
+        use crate::body::{BodyExtension, BodyStructure};
+
+        for children in [0, 1] {
+            // Multi, optionally containing a childless Multi, then a quoted
+            // subtype and a tail through NIL location and extension number 7.
+            // Unstructured reads collection and string sizes from the end.
+            let mut input = alloc::vec![1];
+            if children == 1 {
+                input.extend([1, 0, 0]);
+            }
+            input.extend([0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]);
+            input.extend(7u64.to_le_bytes());
+            input.extend([0, 0, 0, 0, children]);
+            let BodyStructure::Multi {
+                bodies,
+                extension_data,
+                ..
+            } = BodyStructure::arbitrary(&mut Unstructured::new(&input)).unwrap()
+            else {
+                panic!("expected multipart")
+            };
+            assert_eq!(bodies.len(), usize::from(children));
+            let location = extension_data
+                .unwrap()
+                .tail
+                .unwrap()
+                .tail
+                .unwrap()
+                .tail
+                .unwrap();
+            assert!(location.location.0.is_none());
+            if children == 0 {
+                assert!(location.extensions.is_empty());
+            } else {
+                assert_eq!(location.extensions, [BodyExtension::Number(7)]);
+            }
+        }
     }
 
     #[test]
