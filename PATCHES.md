@@ -294,3 +294,15 @@ The connection still ends at the guard. No partial tree, retry, cancellation,
 timeout or close change. Syntax failures remain distinct. See
 response_depth_survives_static_conversion and test_body_rec_message for
 parsing, conversion and drop at and beyond the boundaries.
+
+## Brackets in response text (Boundless #2393)
+
+Upstream reads an empty code from "[] done" and rejects "[pending".
+Boundless IMAP exposes the former with missing text and loses the
+connection on the latter. Try a full code prefix first, including an
+atom for extensions, then keep plain text. bracket_text checks both
+cases, incomplete input and the continuation path. The decoder resolves
+ambiguity before constructing received continuations. Outgoing constructors
+remain strict. No change to timeout, cancellation, close or retry.
+Upstream excludes AI contributions. Recheck at each upgrade and retire
+when a release handles these prefixes.

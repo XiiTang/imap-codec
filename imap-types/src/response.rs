@@ -756,6 +756,12 @@ impl<'a> TryFrom<CommandContinuationRequestBasicShadow<'a>>
 }
 
 impl<'a> CommandContinuationRequestBasic<'a> {
+    /// Used by the decoder after resolving code and base64 ambiguity on the wire.
+    #[doc(hidden)]
+    pub fn received(code: Option<Code<'a>>, text: Text<'a>) -> Self {
+        Self { code, text }
+    }
+
     /// Create a basic continuation request.
     ///
     /// Note: To avoid ambiguities in the IMAP standard, this constructor ensures that:

@@ -14,8 +14,8 @@ use imap_types::{
 };
 use nom::{
     branch::alt,
-    bytes::streaming::{tag, tag_no_case, take_until, take_while},
-    combinator::{map, map_res, opt, peek, value},
+    bytes::streaming::{tag, tag_no_case, take_until, take_while1},
+    combinator::{map, map_res, opt, peek, recognize, value},
     multi::separated_list1,
     sequence::{delimited, preceded, terminated, tuple},
 };
@@ -78,36 +78,34 @@ pub(crate) fn resp_cond_auth(
 
 /// `resp-text = ["[" resp-text-code "]" SP] text`
 pub(crate) fn resp_text(input: &[u8]) -> IMAPResult<&[u8], (Option<Code>, Text)> {
-    // When the text starts with "[", we insist on parsing a code.
-    // Otherwise, a broken code could be interpreted as text.
-    let (_, start) = opt(tag(b"["))(input)?;
-
-    if start.is_some() {
+    // Only commit to a code after the entire prefix, including its separator.
+    // Known codes can contain internal brackets. Extensions require an atom.
+    let extension = recognize(tuple((
+        atom,
+        opt(preceded(
+            sp,
+            take_while1(|b: u8| !matches!(b, 0 | b']' | b'\r' | b'\n')),
+        )),
+    )));
+    let code = preceded(
+        tag(b"["),
+        alt((
+            terminated(resp_text_code, tag(b"]")),
+            map(terminated(extension, tag(b"]")), |bytes: &[u8]| {
+                Code::Other(CodeOther::unvalidated(bytes))
+            }),
+        )),
+    );
+    alt((
         tuple((
-            preceded(
-                tag(b"["),
-                map(
-                    alt((
-                        terminated(resp_text_code, tag(b"]")),
-                        map(
-                            terminated(
-                                take_while(|b: u8| b != b']' && b != b'\r' && b != b'\n'),
-                                tag(b"]"),
-                            ),
-                            |bytes: &[u8]| Code::Other(CodeOther::unvalidated(bytes)),
-                        ),
-                    )),
-                    Some,
-                ),
-            ),
+            map(code, Some),
             alt((
                 preceded(sp, text),
                 map(peek(crlf), |_| Text::unvalidated("")),
             )),
-        ))(input)
-    } else {
-        map(text, |text| (None, text))(input)
-    }
+        )),
+        map(text, |text| (None, text)),
+    ))(input)
 }
 
 /// `SP resp-text`, or nothing before the CRLF.
@@ -296,11 +294,7 @@ pub(crate) fn empty_continue_req(input: &[u8]) -> IMAPResult<&[u8], CommandConti
 
 /// `continue-req = "+" SP (resp-text / base64) CRLF`
 pub(crate) fn continue_req(input: &[u8]) -> IMAPResult<&[u8], CommandContinuationRequest> {
-    // We can't map the output of `resp_text` directly to `Continue::basic()` because we might end
-    // up with a subset of `Text` that is valid base64 and will panic on `unwrap()`. Thus, we first
-    // let the parsing finish and only later map to `Continue`.
-
-    // A helper struct to postpone the unification to `Continue` in the `alt` combinator below.
+    // Resolve base64 and bracket ambiguity before constructing a received request.
     enum Either<A, B> {
         Base64(A),
         Basic(B),
@@ -334,7 +328,9 @@ pub(crate) fn continue_req(input: &[u8]) -> IMAPResult<&[u8], CommandContinuatio
 
     let continue_request = match either {
         Either::Base64(data) => CommandContinuationRequest::base64(data),
-        Either::Basic((code, text)) => CommandContinuationRequest::basic(code, text).unwrap(),
+        Either::Basic((code, text)) => CommandContinuationRequest::Basic(
+            imap_types::response::CommandContinuationRequestBasic::received(code, text),
+        ),
     };
 
     Ok((remaining, continue_request))
@@ -840,6 +836,40 @@ mod tests {
         for test in tests {
             assert!(response(test).is_err());
         }
+    }
+
+    #[test]
+    fn bracket_text() {
+        for line in [
+            "[] done",
+            "[pending",
+            "[ foo]",
+            "[X]suffix",
+            "[X ]",
+            "[X(] x",
+        ] {
+            let wire = alloc::format!("{line}\r\n");
+            let (_, (code, text)) = resp_text(wire.as_bytes()).unwrap();
+            assert_eq!(code, None);
+            assert_eq!(text.inner(), line);
+            let wire = alloc::format!("+ {wire}");
+            let (_, CommandContinuationRequest::Basic(basic)) =
+                continue_req(wire.as_bytes()).unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(basic.text().inner(), line);
+            assert!(basic.code().is_none());
+        }
+        assert!(matches!(
+            resp_text(b"[X arg] ok\r\n").unwrap().1.0,
+            Some(Code::Other(_))
+        ));
+        assert_eq!(resp_text(b"[ALERT]\r\n").unwrap().1.0, Some(Code::Alert));
+        assert!(matches!(
+            resp_text(b"[ALERT]"),
+            Err(nom::Err::Incomplete(_))
+        ));
     }
 
     #[test]
