@@ -305,10 +305,9 @@ pub(crate) fn nil(input: &[u8]) -> IMAPResult<&[u8], &[u8]> {
 
 /// `text = 1*TEXT-CHAR`
 pub(crate) fn text(input: &[u8]) -> IMAPResult<&[u8], Text> {
-    map(
-        map_res(take_while(|b| is_text_char(b) || b >= 0x80), from_utf8),
-        Text::unvalidated,
-    )(input)
+    nom::combinator::map_opt(take_while(|b| is_text_char(b) || b >= 0x80), |bytes| {
+        Text::received(bytes).ok()
+    })(input)
 }
 
 // ----- base64 -----

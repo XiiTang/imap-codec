@@ -1239,9 +1239,16 @@ impl TagGenerator {
 /// LF        = %x0A                        ; linefeed
 /// ```
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-#[cfg_attr(feature = "serde", serde(try_from = "String"))]
+#[cfg_attr(feature = "serde", serde(try_from = "String", into = "String"))]
 #[derive(PartialEq, Eq, Hash, Clone, ToStatic)]
-pub struct Text<'a>(pub(crate) Cow<'a, str>);
+pub struct Text<'a>(Cow<'a, str>, Option<Cow<'a, [u8]>>);
+
+#[cfg(feature = "serde")]
+impl From<Text<'_>> for String {
+    fn from(text: Text<'_>) -> String {
+        text.0.into_owned()
+    }
+}
 
 // We want a slightly more dense `Debug` implementation.
 impl Debug for Text<'_> {
@@ -1277,6 +1284,19 @@ impl<'a> Text<'a> {
         Ok(())
     }
 
+    /// Decode peer text, retaining octets when replacement is necessary.
+    pub fn received(bytes: &'a [u8]) -> Result<Self, ValidationError> {
+        let display = String::from_utf8_lossy(bytes);
+        let original = matches!(display, Cow::Owned(_)).then_some(Cow::Borrowed(bytes));
+        Self::validate(display.as_bytes())?;
+        Ok(Self(display, original))
+    }
+
+    /// Original peer text only when the display string cannot reproduce it.
+    pub fn original_bytes(&self) -> Option<&[u8]> {
+        self.1.as_deref()
+    }
+
     pub fn inner(&self) -> &str {
         self.0.as_ref()
     }
@@ -1303,7 +1323,7 @@ impl<'a> Text<'a> {
         #[cfg(debug_assertions)]
         Self::validate(inner.as_bytes()).unwrap();
 
-        Self(inner)
+        Self(inner, None)
     }
 }
 
@@ -1314,7 +1334,7 @@ impl<'a> TryFrom<&'a [u8]> for Text<'a> {
         Self::validate(value)?;
 
         // Safety: `unwrap` can't panic due to `validate`.
-        Ok(Self(Cow::Borrowed(from_utf8(value).unwrap())))
+        Ok(Self(Cow::Borrowed(from_utf8(value).unwrap()), None))
     }
 }
 
@@ -1325,7 +1345,7 @@ impl TryFrom<Vec<u8>> for Text<'_> {
         Self::validate(&value)?;
 
         // Safety: `unwrap` can't panic due to `validate`.
-        Ok(Self(Cow::Owned(String::from_utf8(value).unwrap())))
+        Ok(Self(Cow::Owned(String::from_utf8(value).unwrap()), None))
     }
 }
 
@@ -1335,7 +1355,7 @@ impl<'a> TryFrom<&'a str> for Text<'a> {
     fn try_from(value: &'a str) -> Result<Self, Self::Error> {
         Self::validate(value)?;
 
-        Ok(Self(Cow::Borrowed(value)))
+        Ok(Self(Cow::Borrowed(value), None))
     }
 }
 
@@ -1345,7 +1365,7 @@ impl TryFrom<String> for Text<'_> {
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::validate(&value)?;
 
-        Ok(Self(Cow::Owned(value)))
+        Ok(Self(Cow::Owned(value), None))
     }
 }
 
@@ -2076,7 +2096,7 @@ mod tests {
 
         let text = serde_json::from_str::<Text>(valid_input)
             .expect("valid input should deserialize successfully");
-        assert_eq!(text, Text(Cow::Borrowed("Hello, world!")));
+        assert_eq!(text, Text::try_from("Hello, world!").unwrap());
 
         let err = serde_json::from_str::<Text>(invalid_input)
             .expect_err("invalid input should not deserialize successfully");

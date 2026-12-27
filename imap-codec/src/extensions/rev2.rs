@@ -574,7 +574,8 @@ mod tests {
             b"* ESEARCH MIN 0\r\n",
             b"* ESEARCH COUNT 4294967296\r\n",
             b"* STATUS inbox (SIZE 9223372036854775808)\r\n",
-            b"A OK \xff\r\n",
+            b"A\xff OK done\r\n",
+            b"A OK \0\r\n",
         ] {
             assert!(
                 ResponseCodec::default().decode(bytes).is_err(),

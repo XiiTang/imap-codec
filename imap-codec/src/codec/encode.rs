@@ -1474,7 +1474,10 @@ impl EncodeIntoContext for CodeOther<'_> {
 
 impl EncodeIntoContext for Text<'_> {
     fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
-        ctx.write_all(self.inner().as_bytes())
+        ctx.write_all(
+            self.original_bytes()
+                .unwrap_or_else(|| self.inner().as_bytes()),
+        )
     }
 }
 

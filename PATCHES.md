@@ -306,3 +306,15 @@ ambiguity before constructing received continuations. Outgoing constructors
 remain strict. No change to timeout, cancellation, close or retry.
 Upstream excludes AI contributions. Recheck at each upgrade and retire
 when a release handles these prefixes.
+
+## Non-UTF-8 status text (Boundless #3468)
+
+Upstream rejects high bytes and our UTF-8 extension still rejects legacy
+encodings. A localized final NO can therefore end the connection as a
+parse failure. Keep a display string and, only for invalid UTF-8, the
+original bytes through static conversion and wire encoding. Boundless
+IMAP needs both on structured replies. Serde keeps its display string.
+received_text_bytes checks replacement, genuine Unicode, framing and
+strict construction. No change to timeout, cancellation, close or retry.
+Upstream excludes AI contributions. Recheck at each upgrade and retire
+when a release preserves the original text.

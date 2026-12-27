@@ -839,6 +839,28 @@ mod tests {
     }
 
     #[test]
+    fn received_text_bytes() {
+        let tagged = b"A OK \xff\r\n";
+        known_answer_test_encode((response(tagged).unwrap().1, tagged));
+        let line = b"* OK [ALERT] a\xffb\r\n";
+        known_answer_test_encode((response(line).unwrap().1, line));
+        let (_, (code, text)) = resp_text(b"[ALERT] a\xffb\r\n").unwrap();
+        assert_eq!(code, Some(Code::Alert));
+        assert_eq!(text.inner(), "a�b");
+        assert_eq!(text.original_bytes(), Some(b"a\xffb".as_slice()));
+        assert!(
+            resp_text("a�b\r\n".as_bytes())
+                .unwrap()
+                .1
+                .1
+                .original_bytes()
+                .is_none()
+        );
+        assert!(response(b"* OK a\x00b\r\n").is_err());
+        assert!(Text::try_from(b"a\xffb".as_slice()).is_err());
+    }
+
+    #[test]
     fn bracket_text() {
         for line in [
             "[] done",

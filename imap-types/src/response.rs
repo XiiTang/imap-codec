@@ -1417,7 +1417,7 @@ mod tests {
             request,
             CommandContinuationRequestBasic {
                 code: None,
-                text: Text(Cow::Borrowed("Ready for additional command text"))
+                text: Text::try_from("Ready for additional command text").unwrap()
             }
         );
 
