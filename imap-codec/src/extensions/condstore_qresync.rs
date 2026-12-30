@@ -191,11 +191,23 @@ mod tests {
             ] {
                 let wire = template.replace("{}", value);
                 let decoded = ResponseCodec::default().decode(wire.as_bytes());
-                assert_eq!(
-                    decoded.is_ok(),
-                    in_range && (zero_allowed || value != "0"),
-                    "{wire}"
-                );
+                let typed = in_range && (zero_allowed || value != "0");
+                if template.contains("FETCH") {
+                    use imap_types::response::{Data, Response};
+                    let Ok((_, Response::Data(Data::Fetch { items, .. }))) = &decoded else {
+                        panic!("{wire}");
+                    };
+                    assert_eq!(
+                        matches!(items.as_ref(), [MessageDataItem::ModSeq(_)]),
+                        typed
+                    );
+                    assert_eq!(
+                        matches!(items.as_ref(), [MessageDataItem::Other { .. }]),
+                        !typed
+                    );
+                } else {
+                    assert_eq!(decoded.is_ok(), typed, "{wire}");
+                }
                 if let Ok((_, response)) = decoded {
                     assert_eq!(
                         ResponseCodec::default().encode(&response).dump(),
