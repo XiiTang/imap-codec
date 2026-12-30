@@ -9,7 +9,7 @@ use abnf_core::streaming::sp;
 use imap_types::command::{FetchModifier, SelectParameter, StoreModifier};
 use imap_types::{
     auth::AuthMechanism,
-    command::{Command, CommandBody},
+    command::{Command, CommandBody, GmailLabel},
     core::AString,
     extensions::binary::LiteralOrLiteral8,
     fetch::{Macro, MacroOrMessageDataItemNames},
@@ -681,6 +681,57 @@ pub(crate) fn fetch_modifier(input: &[u8]) -> IMAPResult<&[u8], FetchModifier> {
 ///                                 RFC 4466
 /// ```
 pub(crate) fn store(input: &[u8]) -> IMAPResult<&[u8], CommandBody> {
+    alt((store_labels, store_flags))(input)
+}
+
+pub(crate) fn gmail_label(input: &[u8]) -> IMAPResult<&[u8], GmailLabel> {
+    alt((
+        map(preceded(tag(b"\\"), crate::core::atom), GmailLabel::System),
+        map(astring, GmailLabel::Name),
+    ))(input)
+}
+
+fn gmail_labels(input: &[u8]) -> IMAPResult<&[u8], Vec<GmailLabel>> {
+    delimited(tag(b"("), separated_list0(sp, gmail_label), tag(b")"))(input)
+}
+
+impl crate::ResponseCodec {
+    /// Interpret one bounded Other item without losing its original octets on error.
+    pub fn gmail_labels(raw: &[u8]) -> Option<Vec<GmailLabel<'_>>> {
+        let (remaining, labels) = gmail_labels(raw).ok()?;
+        remaining.is_empty().then_some(labels)
+    }
+}
+
+fn store_labels(input: &[u8]) -> IMAPResult<&[u8], CommandBody> {
+    let (rest, (_, sequence_set, kind, _, silent, labels)) = tuple((
+        tag_no_case(b"STORE "),
+        terminated(message_set, sp),
+        opt(alt((
+            value(StoreType::Add, tag(b"+")),
+            value(StoreType::Remove, tag(b"-")),
+        ))),
+        tag_no_case(b"X-GM-LABELS"),
+        opt(tag_no_case(b".SILENT")),
+        preceded(sp, gmail_labels),
+    ))(input)?;
+    Ok((
+        rest,
+        CommandBody::StoreLabels {
+            sequence_set,
+            kind: kind.unwrap_or(StoreType::Replace),
+            response: if silent.is_some() {
+                StoreResponse::Silent
+            } else {
+                StoreResponse::Answer
+            },
+            labels,
+            uid: false,
+        },
+    ))
+}
+
+fn store_flags(input: &[u8]) -> IMAPResult<&[u8], CommandBody> {
     let mut parser = tuple((
         tag_no_case(b"STORE"),
         preceded(sp, message_set),
@@ -791,6 +842,7 @@ pub(crate) fn uid(input: &[u8]) -> IMAPResult<&[u8], CommandBody> {
         | CommandBody::Fetch { ref mut uid, .. }
         | CommandBody::Search { ref mut uid, .. }
         | CommandBody::SearchExtended { ref mut uid, .. }
+        | CommandBody::StoreLabels { ref mut uid, .. }
         | CommandBody::Store { ref mut uid, .. }
         | CommandBody::Move { ref mut uid, .. } => *uid = true,
         _ => unreachable!(),
@@ -888,5 +940,47 @@ mod tests {
         let buffer = CommandCodec::default().encode(&command).dump();
 
         assert_eq!(buffer, b"A AUTHENTICATE PLAIN =\r\n")
+    }
+}
+
+#[cfg(test)]
+mod gmail {
+    use crate::{CommandCodec, ResponseCodec, decode::Decoder, encode::Encoder};
+
+    #[test]
+    fn gmail_commands_consume_only_their_arguments() {
+        let codec = CommandCodec::default();
+        for line in [
+            "A SEARCH OR X-GM-RAW \"has:attachment\" UNSEEN\r\n",
+            "A UID SEARCH OR SEEN X-GM-RAW {3}\r\na b\r\n",
+            "A SEARCH NOT X-GM-LABELS \\Inbox\r\n",
+            "A SEARCH X-GM-MSGID 18446744073709551615\r\n",
+            "A UID SEARCH X-GM-THRID 9223372036854775808\r\n",
+            "A FETCH 1 (X-GM-MSGID X-GM-THRID X-GM-LABELS)\r\n",
+            "A UID STORE 42 +X-GM-LABELS (\\Inbox \"two words\" {3}\r\na b)\r\n",
+            "A STORE 1 -X-GM-LABELS.SILENT (foo)\r\n",
+            "A UID STORE 42 X-GM-LABELS ()\r\n",
+        ] {
+            let (rest, command) = codec.decode(line.as_bytes()).unwrap();
+            assert!(rest.is_empty());
+            assert_eq!(codec.encode(&command).dump(), line.as_bytes());
+        }
+        for line in [
+            "A SEARCH OR X-GM-RAW foo\r\n",
+            "A SEARCH X-GM-MSGID 18446744073709551616\r\n",
+            "A UID SEARCH X-GM-THRID -1\r\n",
+            "A SEARCH X-GM-NEXT foo\r\n",
+            "A STORE 1 +X-GM-LABELS foo\r\n",
+            "A STORE 1 +X-GM-LABELS (\\)\r\n",
+        ] {
+            assert!(codec.decode(line.as_bytes()).is_err(), "{line}");
+        }
+        assert!(ResponseCodec::gmail_labels(b"(one) two").is_none());
+        assert_eq!(
+            ResponseCodec::gmail_labels(b"(\\Inbox {3}\r\na b)")
+                .unwrap()
+                .len(),
+            2
+        );
     }
 }

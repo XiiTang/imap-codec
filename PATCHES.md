@@ -345,3 +345,15 @@ Fragmentizer::refused_literal distinguishes an overflowing length from grammar
 failure for imap-next without changing successful status parsing or fragment
 consumption. See imap-next runtime_io. Retire when upstream exposes equivalent
 bounded recovery and exact item bytes.
+
+### Gmail IMAP commands
+
+Upstream rejects Gmail search keys, FETCH selectors and label STORE.
+Boundless uses these for explicit commands, gmraw and opt-in fetches.
+Parse exactly one argument for each key inside the original search depth.
+Use an unsigned 64-bit decimal for Gmail IDs. A label is a system name
+or a mailbox string. ResponseCodec::gmail_labels interprets a complete
+Other value for the caller, which retains the bytes on failure. The
+ordinary flag and send paths, including literal waits, stay unchanged.
+See command::gmail::gmail_commands_consume_only_their_arguments.
+Retire when upstream has equivalent Gmail syntax and lossless values.

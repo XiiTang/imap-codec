@@ -65,6 +65,15 @@ impl<'a> Command<'a> {
     }
 }
 
+/// Gmail system labels have a leading backslash. User labels are mailbox names.
+#[cfg_attr(feature = "arbitrary", derive(Arbitrary))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, ToStatic)]
+pub enum GmailLabel<'a> {
+    System(crate::core::Atom<'a>),
+    Name(AString<'a>),
+}
+
 /// Command body.
 ///
 /// This enum is used to encode all the different commands.
@@ -1237,6 +1246,15 @@ pub enum CommandBody<'a> {
         modifiers: Vec<StoreModifier>,
     },
 
+    /// Gmail label STORE uses a list of names, including quoted strings and literals.
+    StoreLabels {
+        sequence_set: crate::rev2::MessageSet,
+        kind: StoreType,
+        response: StoreResponse,
+        labels: Vec<GmailLabel<'a>>,
+        uid: bool,
+    },
+
     /// 6.4.7.  COPY Command
     ///
     /// Arguments:  sequence set
@@ -1862,7 +1880,7 @@ impl<'a> CommandBody<'a> {
             Self::ExpungeUid { .. } => "EXPUNGE",
             Self::SearchExtended { .. } | Self::Search { .. } => "SEARCH",
             Self::Fetch { .. } => "FETCH",
-            Self::Store { .. } => "STORE",
+            Self::Store { .. } | Self::StoreLabels { .. } => "STORE",
             Self::Copy { .. } => "COPY",
             Self::Idle => "IDLE",
             Self::Enable { .. } => "ENABLE",

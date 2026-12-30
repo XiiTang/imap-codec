@@ -536,6 +536,30 @@ impl EncodeIntoContext for CommandBody<'_> {
 
                 Ok(())
             }
+            CommandBody::StoreLabels {
+                sequence_set,
+                kind,
+                response,
+                labels,
+                uid,
+            } => {
+                if *uid {
+                    ctx.write_all(b"UID ")?;
+                }
+                ctx.write_all(b"STORE ")?;
+                sequence_set.encode_ctx(ctx)?;
+                ctx.write_all(match kind {
+                    StoreType::Add => b" +X-GM-LABELS",
+                    StoreType::Remove => b" -X-GM-LABELS",
+                    StoreType::Replace => b" X-GM-LABELS",
+                })?;
+                if matches!(response, StoreResponse::Silent) {
+                    ctx.write_all(b".SILENT")?;
+                }
+                ctx.write_all(b" (")?;
+                join_serializable(labels, b" ", ctx)?;
+                ctx.write_all(b")")
+            }
             CommandBody::Store {
                 sequence_set,
                 kind,
@@ -805,6 +829,18 @@ impl EncodeIntoContext for AuthenticateData<'_> {
     }
 }
 
+impl EncodeIntoContext for imap_types::command::GmailLabel<'_> {
+    fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
+        match self {
+            Self::System(name) => {
+                ctx.write_all(b"\\")?;
+                name.encode_ctx(ctx)
+            }
+            Self::Name(name) => name.encode_ctx(ctx),
+        }
+    }
+}
+
 impl EncodeIntoContext for AString<'_> {
     fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
         match self {
@@ -949,6 +985,16 @@ impl EncodeIntoContext for SearchKey<'_> {
         match self {
             SearchKey::SearchResult => ctx.write_all(b"$"),
             SearchKey::UidSearchResult => ctx.write_all(b"UID $"),
+            SearchKey::GmailRaw(value) => {
+                ctx.write_all(b"X-GM-RAW ")?;
+                value.encode_ctx(ctx)
+            }
+            SearchKey::GmailLabel(label) => {
+                ctx.write_all(b"X-GM-LABELS ")?;
+                label.encode_ctx(ctx)
+            }
+            SearchKey::GmailMessageId(id) => write!(ctx, "X-GM-MSGID {id}"),
+            SearchKey::GmailThreadId(id) => write!(ctx, "X-GM-THRID {id}"),
             SearchKey::All => ctx.write_all(b"ALL"),
             SearchKey::Answered => ctx.write_all(b"ANSWERED"),
             SearchKey::Bcc(astring) => {
@@ -1145,6 +1191,9 @@ impl EncodeIntoContext for Macro {
 impl EncodeIntoContext for MessageDataItemName<'_> {
     fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
         match self {
+            Self::GmailLabels => ctx.write_all(b"X-GM-LABELS"),
+            Self::GmailMessageId => ctx.write_all(b"X-GM-MSGID"),
+            Self::GmailThreadId => ctx.write_all(b"X-GM-THRID"),
             Self::Body => ctx.write_all(b"BODY"),
             Self::BodyExt {
                 section,

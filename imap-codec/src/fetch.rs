@@ -42,6 +42,18 @@ use crate::{
 /// ```
 pub(crate) fn fetch_att(input: &[u8]) -> IMAPResult<&[u8], MessageDataItemName> {
     alt((
+        value(
+            MessageDataItemName::GmailLabels,
+            tag_no_case(b"X-GM-LABELS"),
+        ),
+        value(
+            MessageDataItemName::GmailMessageId,
+            tag_no_case(b"X-GM-MSGID"),
+        ),
+        value(
+            MessageDataItemName::GmailThreadId,
+            tag_no_case(b"X-GM-THRID"),
+        ),
         value(MessageDataItemName::Envelope, tag_no_case(b"ENVELOPE")),
         value(MessageDataItemName::Flags, tag_no_case(b"FLAGS")),
         value(

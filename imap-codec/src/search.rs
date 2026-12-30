@@ -11,7 +11,7 @@ use nom::{
     bytes::streaming::{tag, tag_no_case},
     combinator::{map, map_opt, opt, value},
     multi::separated_list1,
-    sequence::{delimited, separated_pair, tuple},
+    sequence::{delimited, preceded, separated_pair, tuple},
 };
 
 #[cfg(feature = "ext_within")]
@@ -126,6 +126,22 @@ fn search_key_limited(input: &[u8], remaining_recursion: usize) -> IMAPResult<&[
     let search_key = |input| search_key_limited(input, remaining_recursion.saturating_sub(1));
 
     alt((
+        map(
+            preceded(tag_no_case(b"X-GM-RAW "), astring),
+            SearchKey::GmailRaw,
+        ),
+        map(
+            preceded(tag_no_case(b"X-GM-LABELS "), crate::command::gmail_label),
+            SearchKey::GmailLabel,
+        ),
+        map(
+            preceded(tag_no_case(b"X-GM-MSGID "), crate::core::number64),
+            SearchKey::GmailMessageId,
+        ),
+        map(
+            preceded(tag_no_case(b"X-GM-THRID "), crate::core::number64),
+            SearchKey::GmailThreadId,
+        ),
         alt((
             value(SearchKey::All, tag_no_case(b"ALL")),
             value(SearchKey::Answered, tag_no_case(b"ANSWERED")),

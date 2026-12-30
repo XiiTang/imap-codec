@@ -90,6 +90,9 @@ impl<'a> From<Vec<MessageDataItemName<'a>>> for MacroOrMessageDataItemNames<'a> 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, ToStatic)]
 #[doc(alias = "FetchAttribute")]
 pub enum MessageDataItemName<'a> {
+    GmailLabels,
+    GmailMessageId,
+    GmailThreadId,
     /// Non-extensible form of `BODYSTRUCTURE`.
     ///
     /// ```imap

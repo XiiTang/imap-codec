@@ -21,6 +21,10 @@ use crate::{
 #[cfg_attr(feature = "serde", serde(tag = "type", content = "content"))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, ToStatic)]
 pub enum SearchKey<'a> {
+    GmailRaw(AString<'a>),
+    GmailLabel(crate::command::GmailLabel<'a>),
+    GmailMessageId(u64),
+    GmailThreadId(u64),
     // <Not in RFC.>
     //
     // IMAP doesn't have a dedicated AND operator in its search syntax.
