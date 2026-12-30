@@ -253,6 +253,14 @@ pub enum MessageDataItemName<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, ToStatic)]
 #[doc(alias = "FetchAttributeValue")]
 pub enum MessageDataItem<'a> {
+    /// A complete server item whose value has no typed interpretation.
+    /// Preserve the spelling of the name and the entire encoded value.
+    Other {
+        #[cfg_attr(feature = "arbitrary", arbitrary(value = alloc::string::String::from("X-OTHER")))]
+        name: alloc::string::String,
+        #[cfg_attr(feature = "arbitrary", arbitrary(value = b"NIL".to_vec()))]
+        value: Vec<u8>,
+    },
     /// A form of `BODYSTRUCTURE` without extension data.
     ///
     /// ```imap

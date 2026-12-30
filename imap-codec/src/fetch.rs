@@ -135,11 +135,99 @@ pub(crate) fn msg_att(input: &[u8]) -> IMAPResult<&[u8], Vec1<MessageDataItem>> 
     delimited(
         tag(b"("),
         map(
-            separated_list1(sp, alt((msg_att_dynamic, msg_att_static))),
+            separated_list1(sp, alt((item, delimited(char('('), item, char(')'))))),
             Vec1::unvalidated,
         ),
         tag(b")"),
     )(input)
+}
+
+// Try the typed grammar first. A valid prefix (e.g. 12 in 12x) is not
+// a complete value. Depth and incomplete literals must never be hidden.
+fn item(input: &[u8]) -> IMAPResult<&[u8], MessageDataItem> {
+    use crate::decode::{IMAPErrorKind, IMAPParseError};
+    match alt((msg_att_dynamic, msg_att_static))(input) {
+        Ok((rest, item)) if matches!(rest.first(), Some(b' ' | b')')) => return Ok((rest, item)),
+        Err(
+            error @ nom::Err::Failure(IMAPParseError {
+                kind: IMAPErrorKind::ResponseDepth(_) | IMAPErrorKind::Literal { .. },
+                ..
+            }),
+        ) => return Err(error),
+        _ => {}
+    }
+    let (rest, name) = nom::combinator::map_res(
+        nom::combinator::recognize(tuple((
+            nom::bytes::streaming::take_while1(|c: u8| {
+                c.is_ascii_graphic() && c != b'"' && !b"()[]{<\\".contains(&c)
+            }),
+            opt(tuple((
+                section,
+                opt(delimited(
+                    char('<'),
+                    crate::extensions::rev2::number63,
+                    char('>'),
+                )),
+            ))),
+        ))),
+        core::str::from_utf8,
+    )(input)?;
+    let (rest, _) = nom::multi::many1_count(sp)(rest)?;
+    let (rest, raw) = nom::sequence::terminated(
+        |i| other_value(i, crate::body::BODY_DEPTH),
+        nom::combinator::peek(nom::character::streaming::one_of(" )")),
+    )(rest)?;
+    Ok((
+        rest,
+        MessageDataItem::Other {
+            name: name.into(),
+            value: raw.to_vec(),
+        },
+    ))
+}
+
+impl crate::ResponseCodec {
+    /// Parse a response section and origin without interpreting its value.
+    pub fn fetch_section(name: &str) -> Option<(Option<Section<'_>>, Option<u64>)> {
+        let start = name.find('[')?;
+        let (rest, section) = section(&name.as_bytes()[start..]).ok()?;
+        let origin = if rest.is_empty() {
+            None
+        } else {
+            let (tail, n) =
+                delimited(char('<'), crate::extensions::rev2::number63, char('>'))(rest).ok()?;
+            if !tail.is_empty() {
+                return None;
+            }
+            Some(n)
+        };
+        Some((section, origin))
+    }
+}
+
+fn other_value(input: &[u8], depth: usize) -> IMAPResult<&[u8], &[u8]> {
+    use crate::decode::{IMAPErrorKind, IMAPParseError};
+    use nom::combinator::recognize;
+    if depth == 0 {
+        return Err(nom::Err::Failure(IMAPParseError {
+            input,
+            kind: IMAPErrorKind::ResponseDepth(crate::body::BODY_DEPTH),
+        }));
+    }
+    if input.starts_with(b"~{") {
+        return recognize(literal8)(input);
+    }
+    if input.starts_with(b"{") {
+        return recognize(message_data)(input);
+    }
+    alt((
+        recognize(delimited(
+            char('('),
+            nom::multi::separated_list0(sp, |i| other_value(i, depth - 1)),
+            char(')'),
+        )),
+        recognize(preceded(opt(char('\\')), astring)),
+    ))(input)
 }
 
 /// ```abnf
@@ -654,5 +742,46 @@ mod tests {
         for test in tests {
             known_answer_test_encode(test)
         }
+    }
+}
+
+#[cfg(test)]
+mod recovery {
+    use super::*;
+    use crate::{
+        ResponseCodec,
+        decode::{Decoder, ResponseDecodeError},
+    };
+
+    #[test]
+    fn one_item_at_a_time() {
+        for (name, raw) in [
+            ("INTERNALDATE", "\"00-Jan-0000 00:00:00 +0000\""),
+            ("MODSEQ", "(-1)"),
+            ("FLAGS", "(\"Seen\")"),
+            ("ENVELOPE", "(NIL NIL NIL NIL NIL NIL NIL NIL)"),
+            ("ENVELOPE", "(NIL NIL NIL NIL NIL (NIL) NIL NIL NIL NIL)"),
+            ("XAOL.SPAM.REASON", "(\\Seen (a \"b\\\"c\"))"),
+            ("BodY[HEADER.FIELDS (DATE FROM)]<2>", "42"),
+            ("X", "{4}\r\na)\r\n"),
+            ("RFC822.SIZE", "42x"),
+        ] {
+            let input = alloc::format!("(UID 9 {name} {raw} FLAGS (NIL))\r\n");
+            let (tail, items) = msg_att(input.as_bytes()).unwrap();
+            assert_eq!(tail, b"\r\n");
+            assert!(
+                matches!(items.as_ref(), [MessageDataItem::Uid(_),MessageDataItem::Other{name:n,value:v},MessageDataItem::Flags(_)] if n == name && v == raw.as_bytes()),
+                "{items:?}"
+            );
+        }
+        let (_, items) =
+            msg_att(b"((ENVELOPE (NIL NIL NIL NIL NIL NIL NIL NIL NIL NIL)))\r\n").unwrap();
+        assert!(matches!(items.as_ref(), [MessageDataItem::Envelope(_)]));
+        assert!(msg_att(b"(X \"ab\"cd UID 1)\r\n").is_err());
+        let deep = alloc::format!("* 1 FETCH (X {}x{})\r\n", "(".repeat(30), ")".repeat(30));
+        assert!(matches!(
+            ResponseCodec.decode(deep.as_bytes()),
+            Err(ResponseDecodeError::DepthLimit { .. })
+        ));
     }
 }

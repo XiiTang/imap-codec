@@ -1789,6 +1789,11 @@ impl EncodeIntoContext for StatusDataItem {
 impl EncodeIntoContext for MessageDataItem<'_> {
     fn encode_ctx(&self, ctx: &mut EncodeContext) -> fmt::Result {
         match self {
+            Self::Other { name, value } => {
+                ctx.write_all(name.as_bytes())?;
+                ctx.write_all(b" ")?;
+                ctx.write_all(value)
+            }
             Self::BodyExt {
                 section,
                 origin,

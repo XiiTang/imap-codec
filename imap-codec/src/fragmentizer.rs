@@ -186,6 +186,25 @@ impl Fragmentizer {
         }
     }
 
+    /// A length that could not be represented is not a safe end of
+    /// message on grammar failure. Inspect only the final line's suffix.
+    pub fn refused_literal(&self) -> bool {
+        let Some(line) = self.message_bytes().strip_suffix(b"}\r\n") else {
+            return false;
+        };
+        let digits = line.strip_suffix(b"+").unwrap_or(line);
+        let Some(start) = digits.iter().rposition(|&c| c == b'{') else {
+            return false;
+        };
+        let digits = &digits[start + 1..];
+        !digits.is_empty()
+            && digits.iter().all(u8::is_ascii_digit)
+            && core::str::from_utf8(digits)
+                .unwrap()
+                .parse::<u32>()
+                .is_err()
+    }
+
     /// Enqueues more byte that can be parsed by [`Fragmentizer::progress`].
     ///
     /// Note that the message size limit is not enforced on the enqueued bytes. You can control

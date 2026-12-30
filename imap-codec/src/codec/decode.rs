@@ -120,6 +120,11 @@ pub trait Decoder {
     type Message<'a>: Sized;
     type Error<'a>;
 
+    /// A grammar refusal, distinct from incomplete input or exhausted limits.
+    fn grammar_failure(_error: &Self::Error<'_>) -> bool {
+        false
+    }
+
     /// Configured parser budget exhausted while decoding this message.
     fn depth_limit(_error: &Self::Error<'_>) -> Option<usize> {
         None
@@ -355,6 +360,10 @@ impl Decoder for CommandCodec {
 impl Decoder for ResponseCodec {
     type Message<'a> = Response<'a>;
     type Error<'a> = ResponseDecodeError;
+
+    fn grammar_failure(error: &ResponseDecodeError) -> bool {
+        matches!(error, ResponseDecodeError::Failed)
+    }
 
     fn depth_limit(error: &ResponseDecodeError) -> Option<usize> {
         match error {

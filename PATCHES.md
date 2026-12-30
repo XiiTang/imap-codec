@@ -332,3 +332,16 @@ Run only_childless_multiparts_stop_at_location with imap-types feature
 arbitrary and without arbitrary_simplified. The latter generates only
 leaves. generated_multipart_location_boundary checks both wire forms
 and the rejected form in imap-codec.
+
+### Recover one complete FETCH item
+
+Bind the response name and exact encoded value in MessageDataItem::Other when
+the typed alternatives fail or stop inside a value. Preserve typed items inside
+a single extra pair of parentheses. Boundless uses fetch_section to match
+the section and origin. The response encoder writes the preserved item back.
+Upstream rejects the whole reply. Keep the depth failure and literal handoff,
+and reject ambiguous boundaries. See fetch::recovery::one_item_at_a_time.
+Fragmentizer::refused_literal distinguishes an overflowing length from grammar
+failure for imap-next without changing successful status parsing or fragment
+consumption. See imap-next runtime_io. Retire when upstream exposes equivalent
+bounded recovery and exact item bytes.
