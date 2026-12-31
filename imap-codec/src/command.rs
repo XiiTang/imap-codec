@@ -696,10 +696,24 @@ fn gmail_labels(input: &[u8]) -> IMAPResult<&[u8], Vec<GmailLabel>> {
 }
 
 impl crate::ResponseCodec {
-    /// Interpret one bounded Other item without losing its original octets on error.
-    pub fn gmail_labels(raw: &[u8]) -> Option<Vec<GmailLabel<'_>>> {
-        let (remaining, labels) = gmail_labels(raw).ok()?;
-        remaining.is_empty().then_some(labels)
+    /// Visit one label at a time so the caller can count slots before allocation.
+    /// A failure anywhere invalidates the whole item, including earlier labels.
+    pub fn gmail_labels(
+        raw: &[u8],
+        mut visit: impl FnMut(GmailLabel<'_>) -> Option<()>,
+    ) -> Option<usize> {
+        let mut input = raw.strip_prefix(b"(")?;
+        let mut count = 0;
+        while input != b")" {
+            if count != 0 {
+                input = input.strip_prefix(b" ")?;
+            }
+            let (rest, label) = gmail_label(input).ok()?;
+            visit(label)?;
+            count += 1;
+            input = rest;
+        }
+        Some(count)
     }
 }
 
@@ -975,12 +989,13 @@ mod gmail {
         ] {
             assert!(codec.decode(line.as_bytes()).is_err(), "{line}");
         }
-        assert!(ResponseCodec::gmail_labels(b"(one) two").is_none());
+        for bad in [b"(one) two".as_slice(), b"(one )", b"(one", b"(one  two)"] {
+            assert!(ResponseCodec::gmail_labels(bad, |_| Some(())).is_none());
+        }
+        assert_eq!(ResponseCodec::gmail_labels(b"()", |_| Some(())), Some(0));
         assert_eq!(
-            ResponseCodec::gmail_labels(b"(\\Inbox {3}\r\na b)")
-                .unwrap()
-                .len(),
-            2
+            ResponseCodec::gmail_labels(b"(\\Inbox {3}\r\na b)", |_| Some(())),
+            Some(2)
         );
     }
 }
